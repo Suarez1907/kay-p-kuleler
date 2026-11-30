@@ -197,8 +197,14 @@ var colorblind := false
 const VIEW_COLS_CB := [Color("#56B4E9"), Color("#E69F00"), Color("#F0E442"), Color("#CC79A7")]
 var _run_tw: Tween = null
 var _toast_tw: Tween = null
+var _logo_tw: Tween = null
 var _insert_anim = null     # {row, idx}
 var portrait := false
+var _last_view_dot := -1
+var _trail_mesh: CylinderMesh = null
+var _trail_mat: StandardMaterial3D = null
+var _baked_sigs: Dictionary = {}
+var _baked_sigs_loaded := false
 
 
 # =====================================================================
@@ -272,9 +278,10 @@ func _ready() -> void:
 	if not progress.has("gfx"):
 		perf.quality_picked.connect(_on_quality_picked, CONNECT_ONE_SHOT)
 		var bench_wait := func():
-			while not perf.warm_done:
+			while is_instance_valid(self) and is_instance_valid(perf) and not perf.warm_done:
 				await get_tree().process_frame
-			perf.start_benchmark()
+			if is_instance_valid(self) and is_instance_valid(perf):
+				perf.start_benchmark()
 		bench_wait.call()
 	audio.set_music(progress.get("music", true))
 	_apply_access()
@@ -681,19 +688,34 @@ var _bakegen_mode := false
 func _level_sig(i: int) -> String:
 	return "%d:%s" % [BAKE_VERSION, JSON.stringify(levels[i]).md5_text()]
 
-## Isıtma listesi: oyuncunun açacağı seviyenin (ve bir sonrakinin) fırınlanmış sahnesi; sahne yüklenince
-## ışık haritası (LightmapGIData + .exr) de önbelleğe girer, ilk seviye açılışı diskten okumayı beklemez
+func _baked_matches(i: int) -> bool:
+	if i < 0 or i >= LEVEL_CUSTOM:
+		return false
+	if not _baked_sigs_loaded:
+		_baked_sigs_loaded = true
+		const SIG_PATH := "res://data/baked_sigs.json"
+		if ResourceLoader.exists(SIG_PATH):
+			var d = JSON.parse_string(FileAccess.open(SIG_PATH, FileAccess.READ).get_as_text())
+			if d is Dictionary:
+				_baked_sigs = d
+	var key := str(i + 1)
+	if _baked_sigs.is_empty():
+		return true
+	return String(_baked_sigs.get(key, "")) == _level_sig(i)
+
+## Isıtma listesi: oyuncunun açacağı seviyenin (ve bir sonrakinin) imzası uyumlu fırınlanmış sahnesi
 func _baked_warm_list() -> Array:
 	var out := []
 	var cur := clampi(int(progress.get("unlocked", 1)) - 1, 0, LEVEL_CUSTOM - 1)
 	for i in [cur, mini(cur + 1, LEVEL_CUSTOM - 1)]:
+		if not _baked_matches(i):
+			continue
 		var p := BAKED_DIR + "level_%03d.tscn" % (i + 1)
 		if ResourceLoader.exists(p) and not p in out:
 			out.append(p)
 	return out
 
-## Arka plan iş parçacığında önden yükleme: oyuncu bir seviyeyi oynarken bir sonraki seviyenin fırınlanmış
-## sahnesi (+ ışık haritası) ve montaj atölyesi diskten okunur; geçişte ana iş parçacığı beklemez
+## Arka plan iş parçacığında önden yükleme: yalnızca imzası güncel fırınlanmış sahne ve montaj atölyesi
 var _preloading := {}
 
 func _preload_async(path: String) -> void:
@@ -705,16 +727,24 @@ func _preload_async(path: String) -> void:
 func _preload_next(i: int) -> void:
 	if OS.has_environment("KK_NO_BAKED"):
 		return
-	if i + 1 < LEVEL_CUSTOM:
+	if i + 1 < LEVEL_CUSTOM and _baked_matches(i + 1):
 		_preload_async(BAKED_DIR + "level_%03d.tscn" % (i + 2))
 	_preload_async("res://scenes/baked/assembly_workshop.tscn")
 
 func _load_baked_level(i: int) -> Node3D:
 	var path := BAKED_DIR + "level_%03d.tscn" % (i + 1)
-	if not ComponentFactory.use_models or not ResourceLoader.exists(path) or OS.has_environment("KK_NO_BAKED"):
+	if not ComponentFactory.use_models or not _baked_matches(i) or not ResourceLoader.exists(path) or OS.has_environment("KK_NO_BAKED"):
 		return null
-	var ps = ResourceLoader.load_threaded_get(path) if _preloading.has(path) else load(path)
-	_preloading.erase(path)
+	var ps = null
+	if _preloading.has(path):
+		var st := ResourceLoader.load_threaded_get_status(path)
+		if st == ResourceLoader.THREAD_LOAD_LOADED:
+			ps = ResourceLoader.load_threaded_get(path)
+		elif st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			ps = ResourceLoader.load_threaded_get(path)
+		_preloading.erase(path)
+	if ps == null:
+		ps = load(path)
 	if not (ps is PackedScene):
 		return null
 	var root: Node3D = (ps as PackedScene).instantiate()
@@ -1119,6 +1149,10 @@ func _sky_input() -> Array:
 func build_level(i: int, as_preview := false) -> void:
 	level_idx = i
 	preview = as_preview
+	_last_view_dot = -1
+	_trail_mat = null
+	if perf != null:
+		perf.notify_scene_switch()
 	var def: Dictionary = levels[i]
 	pal = PALETTES[int(def.get("palette", i)) % PALETTES.size()]
 	# hava durumu bölüme göre: gökyüzü, bulutlar, yağış, şimşek ve sahne ışığı
@@ -1368,28 +1402,34 @@ func build_level(i: int, as_preview := false) -> void:
 			var m := _mesh(_torus(0.22, 0.34), _mat(pal["accent"], {"alpha": true, "unique": true, "unshaded": true}), Vector3(c) + Vector3(0, -0.47, 0))
 			m.scale = Vector3(1, 0.15, 1)
 			objs["links"].append({"m": m, "view": ln["view"]})
-	# hayalet bloklar: renk, katılaştıkları bakış açısını gösterir
+	# hayalet bloklar: renk, katılaştıkları bakış açısını gösterir (grup başına tek malzeme paylaşılır)
 	for phi in L.phantoms.size():
 		var ph: Dictionary = L.phantoms[phi]
 		var col: Color = _view_cols()[int(ph["views"][0]) % 4]
+		var ph_mat := _mat(col, {"alpha": true, "unique": true, "rough": 0.35, "emit": 0.0})
+		var edge_mat := _mat(col, {"alpha": true, "unique": true, "unshaded": true})
+		var edge_mesh := _box(Vector3(1.04, 1.04, 1.04))
 		var ms := []
 		for c in ph["cells"]:
 			grow.call(c)
-			var m := _mesh(rbox_mesh, _mat(col, {"alpha": true, "unique": true, "rough": 0.35, "emit": 0.0}), Vector3(c))
-			var edge := _mesh(_box(Vector3(1.04, 1.04, 1.04)), _mat(col, {"alpha": true, "unique": true, "unshaded": true}), Vector3.ZERO, m)
+			var m := _mesh(rbox_mesh, ph_mat, Vector3(c))
+			var edge := _mesh(edge_mesh, edge_mat, Vector3.ZERO, m)
 			edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var pf := _pz("phantom", Vector3(1.04, 1.04, 1.04), false)
 			if pf != null:
 				m.add_child(pf)
 				_pz_tint(pf, "PhantomFrame", col, 1.8, 0.7)
 			ms.append({"m": m, "edge": edge})
-		objs["phantoms"].append({"ms": ms, "views": ph["views"], "col": col})
+		objs["phantoms"].append({"ms": ms, "views": ph["views"], "col": col, "mat": ph_mat, "edge_mat": edge_mat})
 	# ışınlayıcılar
 	var pcols := ["#5ef0ff", "#c58bff", "#7dffb0", "#ffd36e"]
+	var beam_mesh := _cyl(0.3, 0.34, 1.2)
 	for pi in L.portals.size():
 		var pt: Dictionary = L.portals[pi]
+		var col: String = pcols[pi % pcols.size()]
+		var beam_mat := _mat(col, {"alpha": true, "unique": true, "unshaded": true})
+		beam_mat.albedo_color.a = 0.18
 		for c in [pt["a"], pt["b"]]:
-			var col: String = pcols[pi % pcols.size()]
 			var ptg := _pz("portal", Vector3(0.8, 0.14, 0.8), false)
 			var m: Node3D
 			if ptg != null:
@@ -1401,8 +1441,8 @@ func build_level(i: int, as_preview := false) -> void:
 			else:
 				m = _mesh(_torus(0.26, 0.38), _mat(col, {"emit": 2.2, "unshaded": true}), Vector3(c) + Vector3(0, -0.46, 0))
 				m.scale = Vector3(1, 0.2, 1)
-			var beam := _mesh(_cyl(0.3, 0.34, 1.2), _mat(col, {"alpha": true, "unique": true, "unshaded": true}), Vector3(c) + Vector3(0, 0.12, 0))
-			beam.material_override.albedo_color.a = 0.18
+			var beam := _mesh(beam_mesh, beam_mat, Vector3(c) + Vector3(0, 0.12, 0))
+			beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			objs["portals"].append({"ring": m, "beam": beam})
 	# hedef kristal
 	var gp := Vector3(L.goal)
@@ -1700,9 +1740,9 @@ func _comp_flash(cell_p: Vector3i, param := "glow", strength := 1.0) -> void:
 		return
 	var comp: Node3D = cell.get_meta("comp")
 	var body: MeshInstance3D = comp.get_meta("body")
-	var mats: Array = comp.get_meta("glow_mats" if param == "glow" else "charge_mats", [])
 	if comp.has_meta("glow_mats"):
-		# harici model: bacakların / şarj halkasının emisyonu
+		# harici model: bacakların / şarj halkasının emisyonu (yalnızca bu hücre için benzersiz kopya hazırlanır)
+		var mats: Array = ComponentFactory.prepare_flash_mats(comp, param)
 		if mats.is_empty():
 			return
 		var tw2 := _new_tw("cflash:%s:%s" % [cell_p, param], comp)
@@ -2042,10 +2082,11 @@ func _apply_visual(sA: Dictionary, sB: Dictionary, t: float, bump := false) -> v
 		ComponentFactory.set_relay(r["n"], bool(sB["relays"][r["ri"]]) if sB.has("relays") else false)
 	for o in objs["links"]:
 		o["m"].material_override.albedo_color.a = 0.95 if sB["view"] == o["view"] else 0.22
-	if not objs["phantoms"].is_empty():
+	if not objs["phantoms"].is_empty() and _last_view_dot != int(sB["view"]):
+		_last_view_dot = int(sB["view"])
 		for k in 4:
 			var sb := StyleBoxFlat.new()
-			var cur: bool = k == int(sB["view"])
+			var cur: bool = k == _last_view_dot
 			sb.bg_color = _view_cols()[k] if cur else Color(_view_cols()[k], 0.3)
 			sb.set_corner_radius_all(8)
 			if cur:
@@ -2054,14 +2095,16 @@ func _apply_visual(sA: Dictionary, sB: Dictionary, t: float, bump := false) -> v
 			view_dots.get_child(k).add_theme_stylebox_override("panel", sb)
 	for o in objs["phantoms"]:
 		var on := lerpf(1.0 if int(sA["view"]) in o["views"] else 0.0, 1.0 if int(sB["view"]) in o["views"] else 0.0, te)
+		var mm: StandardMaterial3D = o["mat"]
+		mm.albedo_color = Color(o["col"]).lerp(Color("#f4f1ea"), 0.35 * on)
+		mm.albedo_color.a = 0.12 + 0.83 * on
+		mm.emission_energy_multiplier = 0.25 * on
+		(o["edge_mat"] as StandardMaterial3D).albedo_color.a = 0.16 * (1.0 - on)
+		var sc := Vector3.ONE * (0.9 + 0.1 * on)
+		var cs := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on > 0.5 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for e in o["ms"]:
-			var mm: StandardMaterial3D = e["m"].material_override
-			mm.albedo_color = Color(o["col"]).lerp(Color("#f4f1ea"), 0.35 * on)
-			mm.albedo_color.a = 0.12 + 0.83 * on
-			mm.emission_energy_multiplier = 0.25 * on
-			e["m"].scale = Vector3.ONE * (0.9 + 0.1 * on)
-			e["m"].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on > 0.5 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			(e["edge"].material_override as StandardMaterial3D).albedo_color.a = 0.16 * (1.0 - on)
+			e["m"].scale = sc
+			e["m"].cast_shadow = cs
 
 ## Klon, bekleme halkası, röle devre izleri
 func _apply_circuit_visual(sA: Dictionary, sB: Dictionary, te: float) -> void:
@@ -2369,7 +2412,11 @@ func _tick() -> bool:
 		_flash_error_slot(String(n["proc"]), int(n["idx"]))
 		return true
 	if n["ins"]["c"] in ["F", "J"] and not instant:
-		var dot := _mesh(_cyl(0.11, 0.11, 0.01), _mat(pal["accent"], {"unshaded": true}), Vector3(pre["p"]) + Vector3(0, -0.47, 0), objs["trail"])
+		if _trail_mesh == null:
+			_trail_mesh = _cyl(0.11, 0.11, 0.01)
+		if _trail_mat == null:
+			_trail_mat = _mat(pal["accent"], {"unshaded": true})
+		var dot := _mesh(_trail_mesh, _trail_mat, Vector3(pre["p"]) + Vector3(0, -0.47, 0), objs["trail"])
 		dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	state = t["state"]
 	_enqueue(t["frames"], n["ins"]["c"])
@@ -3927,8 +3974,32 @@ func _ui_mode_changed(m: String, quiet: bool) -> void:
 	btn_step.visible = not btn_clear.visible
 	btn_stop.disabled = m == "edit"
 	if not instant:
-		_render_rows()
+		_refresh_row_chrome()
 	_layout()
+
+func _refresh_row_chrome() -> void:
+	if rows_box == null or L == null or preview:
+		return
+	if rows_box.get_child_count() == 0:
+		_render_rows()
+		return
+	for row in ROWS:
+		var rp := rows_box.get_node_or_null(NodePath(row))
+		if rp is PanelContainer:
+			_style_row(rp as PanelContainer, row)
+	for row in tile_nodes:
+		var arr: Array = tile_nodes[row]
+		for idx in arr.size():
+			var t: Button = arr[idx]
+			if not is_instance_valid(t):
+				continue
+			var is_sel: bool = sel != null and String(sel["row"]) == row and int(sel["idx"]) == idx
+			var is_exec: bool = String(_exec["proc"]) == row and int(_exec["idx"]) == idx
+			var ring: Panel = t.get_meta("ring")
+			ring.visible = is_sel or is_exec
+	if sel == null or mode != "edit":
+		sel_bar.visible = false
+		cond_row.visible = false
 
 
 # ---------- ekranlar ----------
@@ -4564,7 +4635,10 @@ func _animate_enter(k: String) -> void:
 				_play_tw.kill()
 			title_play.scale = Vector2.ONE
 			_play_tw = UIKit.pulse(title_play, 1.05, 1.4)
+			if _logo_tw and _logo_tw.is_valid():
+				_logo_tw.kill()
 			var tw := title_logo.create_tween().set_loops()
+			_logo_tw = tw
 			tw.tween_property(title_logo, "position:y", title_logo.position.y - 10, 1.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			tw.tween_property(title_logo, "position:y", title_logo.position.y, 1.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		"win":
@@ -4993,6 +5067,8 @@ func _start_level(i: int) -> void:
 	_hide_hint()
 	_hide_nova()
 	_render_palette()
+	if not instant:
+		_render_rows()
 	_set_mode("edit")
 	_show("")
 	_fade_veil()
@@ -5244,26 +5320,29 @@ func _update_perf_label() -> void:
 		return
 	var vrid := get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vrid, true)
-	perf_label.text = "%d FPS · %.1f ms\nGPU %.1f ms · CPU %.1f ms\n%d çizim · %dk üçgen · 3D %%%d" % [roundi(perf.fps()), perf.frame_ms(),
+	var gpu_tag := "" if perf.gpu_name == "" else "\n" + perf.gpu_name
+	perf_label.text = "%d FPS · %.1f ms\nGPU %.1f ms · CPU %.1f ms\n%d çizim · %dk üçgen · 3D %%%d%s" % [roundi(perf.fps()), perf.frame_ms(),
 		RenderingServer.viewport_get_measured_render_time_gpu(vrid), RenderingServer.viewport_get_measured_render_time_cpu(vrid),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
-		roundi(get_viewport().scaling_3d_scale * 100.0)]
+		roundi(get_viewport().scaling_3d_scale * 100.0), gpu_tag]
 
 func _apply_gfx() -> void:
 	var vp := get_viewport()
 	env.glow_enabled = gfx >= 1
 	env.fog_enabled = false
 	sun.shadow_enabled = gfx >= 1
-	sun.shadow_blur = 2.4 if gfx == 2 else 1.6
-	# akıcılık: telefonlar zaten yüksek DPI — yerel çözünürlük + 4x MSAA en iyi kalite/kare dengesi;
-	# dinamik çözünürlük (PerfGovernor) zorlanınca ölçeği kademeli düşürür
-	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][gfx]
+	sun.shadow_blur = 1.8 if gfx == 2 else 1.2
+	# akıcılık: mobil TBDR (Mali/Adreno) bellek bant genişliği için 2x MSAA + yerel çözünürlük en iyi
+	# konsol kalitesi/kare dengesi; dinamik çözünürlük (PerfGovernor) zorlanınca FSR ile kademeli ölçekler
+	vp.msaa_3d = perf.recommended_msaa(gfx) if perf != null else ([Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X if OS.has_feature("mobile") else Viewport.MSAA_4X][gfx])
 	if perf != null:
 		perf.set_base_scale([0.7, 0.85, 1.0][gfx])
+		perf.sync_warmup_msaa()
 	else:
 		vp.scaling_3d_scale = [0.7, 0.85, 1.0][gfx]
-	RenderingServer.directional_shadow_atlas_set_size([1024, 4096, 4096][gfx], true)
+	var atlas := perf.recommended_shadow_atlas(gfx) if perf != null else (1024 if gfx == 0 else 2048)
+	RenderingServer.directional_shadow_atlas_set_size(atlas, true)
 	weather.set_quality(gfx)
 	ComponentFactory.use_models = gfx >= 1
 	AssetLoader.pbr_detail = gfx >= 2

@@ -90,7 +90,12 @@ func _ready() -> void:
 	add_child(svc)
 	vp = SubViewport.new()
 	vp.own_world_3d = true
-	vp.msaa_3d = Viewport.MSAA_4X
+	var q := VisualFX.quality
+	var is_mobile := OS.has_feature("mobile")
+	vp.msaa_3d = Viewport.MSAA_DISABLED if q <= 0 else (Viewport.MSAA_2X if (q == 1 or is_mobile) else Viewport.MSAA_4X)
+	vp.scaling_3d_scale = [0.7, 0.85, 1.0][clampi(q, 0, 2)]
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if vp.scaling_3d_scale < 0.999 else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.fsr_sharpness = 0.2
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	svc.add_child(vp)
 	# montaj için son işlem (kendi katmanında, arayüzün altında)

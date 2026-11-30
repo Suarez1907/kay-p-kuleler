@@ -86,9 +86,8 @@ static func anim_player(root: Node, loops := ["idle", "walk", "look"]) -> Animat
 static func component_model(name: String, align = true) -> Node3D:
 	return load_model(MODELS + "components/%s.glb" % name, Vector3.ONE, align)
 
-## Modeldeki adı verilen malzemenin kullanıldığı yüzeylere, örneğe özel kopya malzeme bağlar ve kopyaları döndürür
-## (ör. "RobotLED" tema rengi, "Band1".."Band4" direnç bantları, "Pins" basış parlaması, "MonitorScreen").
-static func unique_surfaces(root: Node, mat_name: String) -> Array:
+## Modeldeki adı verilen malzemenin kullanıldığı yüzeyleri bulur: [[MeshInstance3D, surface_idx], ...]
+static func find_surfaces(root: Node, mat_name: String) -> Array:
 	var out := []
 	for mi in PartBuilder._meshes_in(root):
 		var m: MeshInstance3D = mi
@@ -97,11 +96,22 @@ static func unique_surfaces(root: Node, mat_name: String) -> Array:
 		for i in m.mesh.get_surface_count():
 			var sm := m.mesh.surface_get_material(i)
 			if sm != null and sm.resource_name == mat_name:
-				# zenginleştirilmiş (PBR) kopya varsa onu çoğalt ki doku kaybolmasın
-				var cur := m.get_surface_override_material(i)
-				var cp: Material = (cur if cur != null else sm).duplicate()
-				m.set_surface_override_material(i, cp)
-				out.append(cp)
+				out.append([m, i])
+	return out
+
+## Modeldeki adı verilen malzemenin kullanıldığı yüzeylere, örneğe özel kopya malzeme bağlar ve kopyaları döndürür
+## (ör. "RobotLED" tema rengi, "Band1".."Band4" direnç bantları, "Pins" basış parlaması, "MonitorScreen").
+static func unique_surfaces(root: Node, mat_name: String) -> Array:
+	var out := []
+	for entry in find_surfaces(root, mat_name):
+		var m: MeshInstance3D = entry[0]
+		var i: int = entry[1]
+		var sm := m.mesh.surface_get_material(i)
+		# zenginleştirilmiş (PBR) kopya varsa onu çoğalt ki doku kaybolmasın
+		var cur := m.get_surface_override_material(i)
+		var cp: Material = (cur if cur != null else sm).duplicate()
+		m.set_surface_override_material(i, cp)
+		out.append(cp)
 	return out
 
 ## Adı verilen malzemenin yüzeylerine verilen malzemeyi bağlar (ör. MonitorScreen → BIOS SubViewport dokusu)
@@ -218,15 +228,15 @@ static func enhance_materials(root: Node) -> void:
 				continue
 			if m.get_surface_override_material(i) != null:
 				continue
-			var id := src.get_instance_id()
-			if not _pbr_mats.has(id):
+			var key := "%s|%s|%.3f|%d" % [src.resource_name, (src as StandardMaterial3D).albedo_color.to_html(), (src as StandardMaterial3D).roughness, int((src as StandardMaterial3D).emission_enabled)]
+			if not _pbr_mats.has(key):
 				# önce 2K malzeme bankası (assets/materials/pbr/*.tres), yoksa eski 1K triplanar setler
 				var e: StandardMaterial3D = PBRMaterialBank.for_source(src as StandardMaterial3D)
-				if e == null:
+				if e == null and PBR_MAP.has(src.resource_name):
 					e = _enhanced(src as StandardMaterial3D, PBR_MAP[src.resource_name])
-				_pbr_mats[id] = e
-			if _pbr_mats[id] != null:
-				m.set_surface_override_material(i, _pbr_mats[id])
+				_pbr_mats[key] = e
+			if _pbr_mats[key] != null:
+				m.set_surface_override_material(i, _pbr_mats[key])
 
 static func _enhanced(src: StandardMaterial3D, spec: Array) -> StandardMaterial3D:
 	var set_name: String = spec[0]
