@@ -100,9 +100,9 @@ static func motes(parent: Node3D, box: AABB, col: Color, quality: int) -> GPUPar
 		gt.height = 32
 		_mote_tex = gt
 	var p := GPUParticles3D.new()
-	p.amount = 160 if quality >= 2 else 70
+	p.amount = 90 if quality >= 2 else 40
 	p.lifetime = 9.0
-	p.preprocess = 9.0
+	p.preprocess = 1.5
 	p.local_coords = false
 	p.visibility_aabb = AABB(-box.size / 2.0 - Vector3(6, 4, 6), box.size + Vector3(12, 10, 12))
 	var pm := ParticleProcessMaterial.new()

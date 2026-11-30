@@ -60,7 +60,7 @@ static func for_source(src: StandardMaterial3D) -> StandardMaterial3D:
 		return null
 	if spec[1] == "full" and src.albedo_color.a >= 0.999 and not src.emission_enabled:
 		return bank
-	var key := "%d/%s" % [src.get_instance_id(), spec[1]]
+	var key := "%s|%s|%.3f|%s" % [src.resource_name, src.albedo_color.to_html(), src.roughness, spec[1]]
 	if not _derived.has(key):
 		var e: StandardMaterial3D = src.duplicate()
 		e.resource_name = src.resource_name

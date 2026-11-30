@@ -19,6 +19,7 @@ static var _meshes := {}
 static var _mat: ShaderMaterial
 static var _cover_mesh: ArrayMesh
 static var _cover_mat: StandardMaterial3D
+static var _band_mats := {}
 
 static func material() -> ShaderMaterial:
 	if _mat == null:
@@ -77,26 +78,75 @@ static func adopt(n: Node3D, type: int, delay := 1) -> void:
 	_decorate_glb(n, glb, type, delay)
 
 static func _decorate_glb(n: Node3D, glb: Node3D, type: int, delay: int) -> void:
-	if true:
-		var ms := PartBuilder._meshes_in(glb)
-		n.set_meta("body", ms[0] if not ms.is_empty() else MeshInstance3D.new())
-		# bastıkça parlayan bacaklar ve kondansatör şarj halkası: örneğe özel malzeme kopyaları
-		var pins := AssetLoader.unique_surfaces(glb, "Pins")
-		for m in pins:
-			if m is StandardMaterial3D:
-				(m as StandardMaterial3D).emission_enabled = true
-				(m as StandardMaterial3D).emission = Color(1.0, 0.62, 0.22)
-				(m as StandardMaterial3D).emission_energy_multiplier = 0.0
-		n.set_meta("glow_mats", pins)
-		n.set_meta("charge_mats", AssetLoader.unique_surfaces(glb, "ChargeRing"))
-		if type == ComponentType.RESISTOR:
-			var cols: Array = BAND_COLORS[clampi(delay, 1, 2)]
-			for k in 4:
-				for m in AssetLoader.unique_surfaces(glb, "Band%d" % (k + 1)):
-					if m is StandardMaterial3D:
-						(m as StandardMaterial3D).albedo_color = Color(cols[k])
-		if type == ComponentType.RELAY:
-			_relay_extras(n, false)   # modelin kendi pirinç kontak kolu var; yalnızca durum LED'i
+	var ms := PartBuilder._meshes_in(glb)
+	n.set_meta("body", ms[0] if not ms.is_empty() else MeshInstance3D.new())
+	# Paylaşılan bacak/şarj malzemeleri: tüm bloklar için tek malzeme RID'si korunur (toplu çizim);
+	# yalnızca Robo'nun bastığı hücre _comp_flash sırasında isteğe bağlı çoğaltılır.
+	var pin_targets := AssetLoader.find_surfaces(glb, "Pins")
+	var pin_shared: Array = []
+	for entry in pin_targets:
+		var m: MeshInstance3D = entry[0]
+		var idx: int = entry[1]
+		var mat := m.get_active_material(idx)
+		if mat != null and not (mat in pin_shared):
+			pin_shared.append(mat)
+	n.set_meta("glow_targets", pin_targets)
+	n.set_meta("glow_mats", pin_shared)
+	var charge_targets := AssetLoader.find_surfaces(glb, "ChargeRing")
+	var charge_shared: Array = []
+	for entry in charge_targets:
+		var m: MeshInstance3D = entry[0]
+		var idx: int = entry[1]
+		var mat := m.get_active_material(idx)
+		if mat != null and not (mat in charge_shared):
+			charge_shared.append(mat)
+	n.set_meta("charge_targets", charge_targets)
+	n.set_meta("charge_mats", charge_shared)
+	if type == ComponentType.RESISTOR:
+		var d_key := clampi(delay, 1, 2)
+		var cols: Array = BAND_COLORS[d_key]
+		for k in 4:
+			var bname := "Band%d" % (k + 1)
+			var ckey := "%d:%d" % [d_key, k]
+			for entry in AssetLoader.find_surfaces(glb, bname):
+				var mi: MeshInstance3D = entry[0]
+				var si: int = entry[1]
+				if not _band_mats.has(ckey):
+					var base := mi.get_active_material(si)
+					if base is StandardMaterial3D:
+						var cp := (base as StandardMaterial3D).duplicate()
+						cp.albedo_color = Color(cols[k])
+						_band_mats[ckey] = cp
+				if _band_mats.has(ckey):
+					mi.set_surface_override_material(si, _band_mats[ckey])
+	if type == ComponentType.RELAY:
+		_relay_extras(n, false)   # modelin kendi pirinç kontak kolu var; yalnızca durum LED'i
+
+## Hücre parlatılmadan önce paylaşılan malzemeyi yalnızca bu hücre için benzersiz kopyaya çevirir.
+static func prepare_flash_mats(comp: Node3D, param := "glow") -> Array:
+	var flag := "glow_unique" if param == "glow" else "charge_unique"
+	var mats_key := "glow_mats" if param == "glow" else "charge_mats"
+	if comp.get_meta(flag, false):
+		return comp.get_meta(mats_key, [])
+	var targets_key := "glow_targets" if param == "glow" else "charge_targets"
+	var targets: Array = comp.get_meta(targets_key, [])
+	var out: Array = []
+	for entry in targets:
+		var mi: MeshInstance3D = entry[0]
+		var si: int = entry[1]
+		var cur := mi.get_active_material(si)
+		if cur is StandardMaterial3D:
+			var cp := (cur as StandardMaterial3D).duplicate()
+			if param == "glow":
+				cp.emission_enabled = true
+				cp.emission = Color(1.0, 0.62, 0.22)
+				cp.emission_energy_multiplier = 0.0
+			mi.set_surface_override_material(si, cp)
+			out.append(cp)
+	if not out.is_empty():
+		comp.set_meta(mats_key, out)
+		comp.set_meta(flag, true)
+	return comp.get_meta(mats_key, [])
 
 static func _procedural(n: Node3D, type: int, dir: int, delay: int) -> Node3D:
 	var mi := MeshInstance3D.new()

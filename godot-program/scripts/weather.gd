@@ -108,7 +108,7 @@ var _screen := Vector2i.ZERO
 ## Okunabilirlik tabanı: hiçbir hava/tema sahneyi bu enerjilerin altına karartmaz
 const SUN_MIN := 0.5
 const AMB_MIN := 0.5
-const RES_SCALE := [0.5, 0.7, 1.0]   # Düşük / Orta / Yüksek (Yüksek = ekranın tam çözünürlüğü)
+const RES_SCALE := [0.4, 0.58, 0.75]   # Düşük / Orta / Yüksek (bulanık gökyüzü katmanı; bilinear büyütmeyle keskin görünür)
 
 func setup(bg_layer: CanvasLayer, world: Node3D, e: Environment, s: DirectionalLight3D, a: GameAudio) -> void:
 	env = e
@@ -255,9 +255,11 @@ func place(center: Vector3, size: Vector3) -> void:
 		p.position = center + Vector3(0, size.y * 0.5 + 7.0, 0)
 		p.emission_box_extents = ext
 	rain_p.preprocess = 1.0
-	snow_p.preprocess = 8.0
-	rain_p.restart()
-	snow_p.restart()
+	snow_p.preprocess = 2.0
+	if rain_p.emitting:
+		rain_p.restart()
+	if snow_p.emitting:
+		snow_p.restart()
 
 ## Gökyüzü çizim hızı: bulutlar saniyede birkaç piksel kayar; durgun havada 2 karede bir çizmek gözle ayırt
 ## edilmez ve tam ekran gökyüzü shader'ının maliyetini yarıya indirir. Kamera dönerken, şimşek/yıldırımda ve

@@ -208,6 +208,7 @@ class Runner:
 	## Bir sonraki eylem komutu: {ins, proc, idx} ya da null
 	func next(L: PuzzleLogic, s: Dictionary):
 		skipped = []
+		var cached_open = null
 		for guard in 2000:
 			if stack.is_empty():
 				return null
@@ -234,7 +235,9 @@ class Runner:
 				if ins["k"] == "r":
 					ok = Program.current_on(s)
 				else:
-					var open := Program.front_open(L, s)
+					if cached_open == null:
+						cached_open = Program.front_open(L, s)
+					var open: bool = cached_open
 					ok = (ins["k"] == "o" and open) or (ins["k"] == "x" and not open)
 				if not ok:
 					# koşul tutmazsa kalan tekrarlar da atlanır

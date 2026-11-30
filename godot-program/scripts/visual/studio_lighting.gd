@@ -25,7 +25,7 @@ static func sky(path: String, energy := 1.0) -> Sky:
 	pm.filter = true
 	var s := Sky.new()
 	s.sky_material = pm
-	s.radiance_size = Sky.RADIANCE_SIZE_256
+	s.radiance_size = Sky.RADIANCE_SIZE_128
 	s.process_mode = Sky.PROCESS_MODE_QUALITY
 	_skies[key] = s
 	return s

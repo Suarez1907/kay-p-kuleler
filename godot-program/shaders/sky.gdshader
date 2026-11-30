@@ -95,7 +95,7 @@ float bolt_x(float y, float sd) {
 void fragment() {
 	vec2 uv = UV;
 	float t = TIME * time_scale;
-	int oct = quality >= 1.5 ? 7 : (quality >= 0.5 ? 5 : 4);
+	int oct = quality >= 1.5 ? 5 : (quality >= 0.5 ? 4 : 3);
 	float px = 1.0 / max(SCREEN_PIXEL_SIZE.y, 1e-4);     // ekran yüksekliği (piksel)
 	float par = yaw * 0.08;                                 // paralaks kayması
 
@@ -162,10 +162,9 @@ void fragment() {
 		vec2 cp = vec2((uv.x - 0.5) * aspect * z * 0.85 + par * 3.0, z * 0.8) * cloud_scale;
 		cp += vec2(t * cloud_speed * 8.0, t * cloud_speed * 2.0) + seed;
 		float d = cloud_field(cp, t * cloud_speed * 3.0, oct);
-		// kendi gölgesi: güneşe doğru kaydırılmış ikinci örnek (yüksek kalitede iki örnek)
+		// kendi gölgesi: güneşe doğru kaydırılmış örnek (mobilde tek geçişle yüksek performans)
 		vec2 to_sun = normalize(vec2((sun_pos.x - uv.x) * aspect, sun_pos.y - uv.y) + vec2(1e-4, 0.0));
-		float sh = cloud_field(cp + to_sun * 0.18, t * cloud_speed * 3.0, oct - 2);
-		if (quality >= 1.5) sh = 0.6 * sh + 0.4 * cloud_field(cp + to_sun * 0.42, t * cloud_speed * 3.0, 4);
+		float sh = cloud_field(cp + to_sun * 0.22, t * cloud_speed * 3.0, max(oct - 2, 2));
 		float light = exp(-sh * 2.4);
 		// altta koyu taban, üstte aydınlık; ince kenarlar güneşe yakınken parlar (gümüş kenar)
 		float base = smoothstep(0.0, 0.9, d);
