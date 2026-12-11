@@ -266,6 +266,9 @@ func _ready() -> void:
 		if a == "--check":
 			_check.call_deferred()
 			return
+		if a == "--playtrace":
+			_playtrace.call_deferred()
+			return
 		if a.begins_with("--themecycle="):
 			_themecycle.call_deferred(a.substr(13))
 			return
@@ -740,11 +743,15 @@ func _load_baked_level(i: int) -> Node3D:
 		var st := ResourceLoader.load_threaded_get_status(path)
 		if st == ResourceLoader.THREAD_LOAD_LOADED:
 			ps = ResourceLoader.load_threaded_get(path)
-		elif st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			ps = ResourceLoader.load_threaded_get(path)
+		# IN_PROGRESS: load_threaded_get ana iş parçacığını bloklar (20-30 sn donmanın
+		# kaynağı). Beklemek yerine prosedürel kurulum yoluna düşülür; arka plan
+		# yüklemesi bir sonraki seviye için sürer.
 		_preloading.erase(path)
 	if ps == null:
-		ps = load(path)
+		# Henüz hazır değil: senkron load() ana iş parçacığını kilitler. Arka planda
+		# başlat, bu sefer prosedürel kurulumla devam et (sonraki açılışta fırınlı sahne hazır).
+		_preload_async(path)
+		return null
 	if not (ps is PackedScene):
 		return null
 	var root: Node3D = (ps as PackedScene).instantiate()
@@ -3936,6 +3943,8 @@ func _make_run_button() -> Button:
 	return b
 
 func _ui_mode_changed(m: String, quiet: bool) -> void:
+	if btn_run == null or not btn_run.has_meta("icon"):
+		return   # başsızda font yoksa düğme kurulamamış olabilir
 	var ic: UIKit.Icon = btn_run.get_meta("icon")
 	var lb: Label = btn_run.get_meta("label")
 	ic.kind = "pause" if m == "running" else "play"
@@ -4849,6 +4858,8 @@ func _layout() -> void:
 	nova_card.position = Vector2(free_left, status_pill.position.y + status_pill.size.y + 8.0 if status_pill.visible else band)
 	toast_pill.reset_size()
 	toast_pill.position.x = (vs.x - toast_pill.size.x) / 2.0
+	if not screens["title"].has_meta("star_pill"):
+		return   # başsız/font yüklenemediğinde düzenleme atlanır (ölçüm yolları)
 	var tp: Control = screens["title"].get_meta("star_pill")
 	# sağ üst köşeye sabit: sayı büyüdükçe sola doğru uzar (metin sonradan güncellense de kesilmez)
 	tp.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -4930,13 +4941,65 @@ func _title_diorama() -> void:
 	cam_target = d.position + Vector3(0, -1.2, 0)
 	cam_size = 16.5
 
+var _play_busy := false
+var _play_load_label: Label = null
+
+## Play yükleme geri bildirimi: perde anında kapanır, yüzde ısınma ilerlemesinden gelir.
+## Senkron kurulum (build_level) başlamadan önce iki kare çizilir; böylece donma yerine
+## ilerleme görünür ve çift dokunma ikinci kurulum başlatamaz.
+func _play_loading(on: bool, pct := -1.0) -> void:
+	if _play_load_label == null:
+		_play_load_label = UIKit.label("", 20, BP.TEXT_PRIMARY, UIKit.font_bold)
+		_play_load_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_play_load_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_play_load_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_play_load_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fx_layer.add_child(_play_load_label)
+	if on:
+		veil.color = weather.veil_color()
+		veil.color.a = 1.0
+		_play_load_label.text = "YÜKLENİYOR… %%%d" % int(pct * 100.0) if pct >= 0.0 else "YÜKLENİYOR…"
+		_play_load_label.visible = true
+	else:
+		_play_load_label.visible = false
+		if title_play != null:
+			title_play.disabled = false
+
 func _play() -> void:
+	if _play_busy:
+		return
+	_play_busy = true
+	var trace := OS.has_environment("KK_PLAY_TRACE")
+	var t0 := Time.get_ticks_usec()
 	audio.play("tap")
+	if title_play != null:
+		title_play.disabled = true
+	_play_loading(true, perf.progress() if perf != null else 1.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var t_ui := Time.get_ticks_usec()
+	# Isıtma bitmeden senkron kurulum yapma: kalan varlıklar kare bütçesiyle (PerfGovernor)
+	# yüklenir, UI kilitlenmez. Süre sınırı: ısınma takılırsa kurulum yine de denenir.
+	if perf != null and DisplayServer.get_name() != "headless":
+		while not perf.warm_done and Time.get_ticks_usec() - t_ui < 6_000_000:
+			_play_loading(true, perf.progress())
+			await get_tree().process_frame
+	var t_warm := Time.get_ticks_usec()
 	var n := int(progress["unlocked"]) - 1
 	if not progress["best"].has(str(n)) and n < levels.size():
 		_start_level(n)
 	else:
 		_open_levels()
+		_fade_veil()
+	var t_build := Time.get_ticks_usec()
+	_play_loading(false)
+	_play_busy = false
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+	if trace:
+		print("playtrace: ui=%dms warm_wait=%dms build=%dms first_frame=%dms" % [
+			(t_ui - t0) / 1000, (t_warm - t_ui) / 1000, (t_build - t_warm) / 1000,
+			(Time.get_ticks_usec() - t0) / 1000])
 
 func _open_levels() -> void:
 	if mode == "running":
@@ -5739,12 +5802,15 @@ func _render_rows() -> void:
 		rows_box.add_child(rp)
 	_insert_anim = null
 	_layout.call_deferred()
+	if sel_bar == null:
+		return
 	var show_sel := sel != null and mode == "edit"
 	if show_sel != sel_bar.visible:
 		sel_bar.visible = show_sel
 		if show_sel:
 			UIKit.pop_in(sel_bar, 0.0, 0.8)
-	cond_row.visible = false
+	if cond_row != null:
+		cond_row.visible = false
 	if sel != null and sel["idx"] < prog[sel["row"]].size():
 		var ins: Dictionary = prog[sel["row"]][sel["idx"]]
 		var cname: String = COND_NAME[ins["k"]]
@@ -8423,6 +8489,32 @@ func _perfcheck() -> void:
 		fails.append("varlık ısıtması tamamlanmadı (%d kaynak, %d kare)" % [perf.cache.size(), guard])
 	print("perfcheck: %s %s" % ["TAMAM" if fails.is_empty() else "HATA " + str(fails), JSON.stringify(info)])
 	get_tree().quit(0 if fails.is_empty() else 1)
+
+## Play donması ölçümü: soğuk (ısınma yok) ve sıcak (ısınma sonrası) üçer kez
+## _play zincirini koşar; KK_PLAY_TRACE=1 ile aşama süreleri basılır.
+##   godot --headless --path godot-program -- --playtrace
+func _playtrace() -> void:
+	progress["seen"]["0"] = 1
+	var cold := []
+	for k in 3:
+		var t0 := Time.get_ticks_usec()
+		await _play()
+		cold.append((Time.get_ticks_usec() - t0) / 1000)
+		await get_tree().process_frame
+		_show("title")
+	var g := 0
+	while perf != null and not perf.warm_done and g < 300:
+		await get_tree().process_frame
+		g += 1
+	var hot := []
+	for k in 3:
+		var t0 := Time.get_ticks_usec()
+		await _play()
+		hot.append((Time.get_ticks_usec() - t0) / 1000)
+		await get_tree().process_frame
+		_show("title")
+	print("playtrace: cold_ms=%s hot_ms=%s warm_frames=%d" % [str(cold), str(hot), g])
+	get_tree().quit(0)
 
 ## Başsız açılış denetimi (CI): sahne + dünya kurulduysa TAMAM yazıp temiz çık
 func _check() -> void:
