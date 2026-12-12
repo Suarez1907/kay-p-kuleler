@@ -1,0 +1,43 @@
+name: GitHub Pages (tanıtım + gizlilik politikası)
+
+# Play Console'a girilecek gizlilik politikası adresi:
+#   https://suarez1907.github.io/kay-p-kuleler/gizlilik.html
+# site/index.html tanıtım sayfası; web/gizlilik.html gizlilik politikası; web/ (eski tarayıcı kampanyası) /eski-web/ altında.
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'web/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Siteyi topla
+        run: |
+          mkdir -p _site/eski-web
+          cp site/index.html _site/
+          cp web/gizlilik.html _site/
+          cp -r web/. _site/eski-web/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: dep
+        uses: actions/deploy-pages@v4

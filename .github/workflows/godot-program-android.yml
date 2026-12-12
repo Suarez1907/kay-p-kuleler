@@ -1,8 +1,9 @@
 name: Android APK (Godot — ana sürüm)
 
 # godot-program/ projesini (oyunun ana sürümü) Android'e aktarır.
-# Uygulama kimliği com.akin.kayipkuleler ve kalıcı anahtar: eski WebView sürümünün (v1.x) üstüne
-# güncelleme olarak kurulur. Sürüm kodu 2000 + çalıştırma no (WebView sürüm kodlarından her zaman büyük).
+# Uygulama kimliği com.akin.kayipkuleler. İmza: GitHub Secrets'taki gizli yükleme anahtarı
+# (KK_UPLOAD_KEYSTORE_B64, KK_UPLOAD_KEYSTORE_PASS, KK_UPLOAD_KEY_ALIAS). Depoda anahtar ya da parola yoktur;
+# sürüm (main push / release_tag) anahtar yoksa durur, PR derlemeleri hata ayıklama anahtarıyla imzalanır. Sürüm kodu 2000 + çalıştırma no (WebView sürüm kodlarından her zaman büyük).
 # main'e push, project.godot içindeki config/version için (yoksa) vX.Y.Z yayınını ve release APK'yı oluşturur.
 on:
   push:
@@ -101,13 +102,32 @@ jobs:
           # arayüz denetimi: tipik telefonda (1080×2400, 420 dpi) dokunma ≥ 48 dp, yazı ≥ 12 sp, taşma yok
           timeout 180 "$G" --headless -- --uiaudit=1080x2400@2.625 2>&1 | grep -E "uiaudit|^  |SCRIPT ERROR"; test "${PIPESTATUS[0]}" -eq 0
 
+      - name: İmza anahtarı (GitHub Secrets)
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.KK_UPLOAD_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.KK_UPLOAD_KEYSTORE_PASS }}
+          KS_ALIAS: ${{ secrets.KK_UPLOAD_KEY_ALIAS }}
+          IS_RELEASE: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_tag != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            { echo "RELEASE_KEYSTORE=$RUNNER_TEMP/upload.jks"; echo "RELEASE_KEY_ALIAS=${KS_ALIAS:-kayipkuleler-upload}"; } >> "$GITHUB_ENV"
+            echo "::add-mask::$KS_PASS"; echo "RELEASE_KEY_PASS=$KS_PASS" >> "$GITHUB_ENV"
+            echo "Yükleme anahtarı Secrets'tan alındı."
+          elif [ "$IS_RELEASE" = "true" ]; then
+            echo "::error::KK_UPLOAD_KEYSTORE_B64 / KK_UPLOAD_KEYSTORE_PASS tanımlı değil: sürüm gizli anahtar olmadan imzalanmaz (docs/IMZA.md)."
+            exit 1
+          else
+            echo "::warning::Gizli anahtar yok; bu PR derlemesi hata ayıklama anahtarıyla imzalanır (yayınlanmaz)."
+          fi
+
       - name: Android APK dışa aktar
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           export GODOT="$HOME/godot48/godot" PROJECT=godot-program
-          export RELEASE_KEYSTORE="$PWD/android/keystore/kayipkuleler.jks" RELEASE_KEY_ALIAS=kayipkuleler RELEASE_KEY_PASS=kayipkuleler
           chmod +x "$GODOT" tools/godot-android-export.sh
           # Elle etiket verilmişse o kullanılır. Aksi halde proje sürümü (ör. 2.4.2) geçerlidir;
           # main'e push bu sürümle GitHub Release açar.
@@ -118,33 +138,35 @@ jobs:
           fi
           [ -n "$VER" ] || VER="2.0.${GITHUB_RUN_NUMBER}"
           echo "Sürüm adı: $VER"
-          sed -i "s/^version\/code=.*/version\/code=$((2000 + GITHUB_RUN_NUMBER))/" godot-program/export_presets.cfg
+          # sürüm kodu sürüm adından: 3.7.0 → 3070000 (yerel derlemeyle aynı, eski 2000+çalıştırma kodlarından büyük)
+          CODE=$(python3 tools/version_code.py "$VER")
+          echo "Sürüm kodu: $CODE"
+          sed -i "s/^version\/code=.*/version\/code=$CODE/" godot-program/export_presets.cfg
           sed -i "s/^version\/name=.*/version\/name=\"$VER\"/" godot-program/export_presets.cfg
           tools/godot-android-export.sh "$PWD/dist/KayipKuleler-$VER-debug.apk" debug
           tools/godot-android-export.sh "$PWD/dist/KayipKuleler-$VER.apk" release
           echo "VER=$VER" >> "$GITHUB_ENV"
 
-      - name: Google Play App Bundle (.aab, Gradle) — başarısız olursa APK yayını etkilenmez
-        continue-on-error: true
+      - name: Google Play App Bundle (.aab, Gradle) — zorunlu: üretilemezse derleme kırmızı
         shell: bash
         run: |
           export GODOT="$HOME/godot48/godot"
-          export RELEASE_KEYSTORE="$PWD/android/keystore/kayipkuleler.jks" RELEASE_KEY_ALIAS=kayipkuleler RELEASE_KEY_PASS=kayipkuleler
+          export RELEASE_KEYSTORE="${RELEASE_KEYSTORE:-$HOME/.local/share/godot/keystores/debug.keystore}"
+          export RELEASE_KEY_ALIAS="${RELEASE_KEY_ALIAS:-androiddebugkey}" RELEASE_KEY_PASS="${RELEASE_KEY_PASS:-android}"
           timeout 1500 tools/godot-android-aab.sh "$PWD/dist/KayipKuleler-$VER.aab"
 
-      - name: Google Play uyumluluk denetimi (hedef API, izinler, debuggable, 64 bit)
+      - name: Google Play uyumluluk denetimi (hedef API, izinler, debuggable, 64 bit, 16 KB hizalama, AAB boyutu)
         shell: bash
         run: |
-          files="dist/KayipKuleler-$VER.apk"
-          [ -s "dist/KayipKuleler-$VER.aab" ] && files="$files dist/KayipKuleler-$VER.aab"
-          python3 tools/check_play_compliance.py $files
+          test -s "dist/KayipKuleler-$VER.aab" || { echo "HATA: AAB üretilmedi"; exit 1; }
+          python3 tools/check_play_compliance.py "dist/KayipKuleler-$VER.apk" "dist/KayipKuleler-$VER.aab"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: KayipKuleler-aab
           path: dist/*.aab
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:

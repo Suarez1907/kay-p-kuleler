@@ -185,8 +185,10 @@ for (let i = 0; i < CLASSIC.length; i++) {
   md += `### ${i + 1}. ${def.name}\n\n${def.hint || ''}\n\nPar: **${def.par}** hamle\n\n` + r.path.map((a, j) => `${j + 1}. ${actionText(a)}`).join('\n') + '\n\n';
   classicOut.push(def);
 }
-fs.mkdirSync(path.join(root, 'godot/data'), { recursive: true });
-fs.writeFileSync(path.join(root, 'godot/data/levels.json'), JSON.stringify(classicOut, null, 0));
+// klasik Godot 4.3 sürümü (godot/) arsiv/eski-surumler dalına taşındı; klasik seviyeler yalnızca orada varsa yazılır
+if (fs.existsSync(path.join(root, 'godot/project.godot'))) {
+  fs.writeFileSync(path.join(root, 'godot/data/levels.json'), JSON.stringify(classicOut, null, 0));
+}
 fs.writeFileSync(path.join(root, 'SOLUTIONS.md'), md);
 console.log(fail ? `${fail} seviyede sorun var` : 'TÜM SEVİYELER DOĞRULANDI');
 process.exit(fail ? 1 : 0);

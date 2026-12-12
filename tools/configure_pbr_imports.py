@@ -8,7 +8,7 @@
 * assets/hdri/*.exr                   → kayıpsız (gökyüzü radyans haritası çalışma anında üretilir), mipmap yok
 * statik .glb modelleri               → meshes/light_baking=2 (Static: GI_MODE_STATIC, Blender'daki UV2 kullanılır),
   lightmap_texel_size modele göre (bileşen 0.08, sahne 0.15, arka plan 0.6)
-* scenes/baked_levels/*.exr           → kayıpsız (ışık haritası 2D array texture), mipmap yok, sıkıştırma yok
+* scenes/baked*/*.exr                 → VRAM sıkıştırma (ASTC HDR), mipmap yok
 Değişen her dosyanın .godot/imported önbelleği silinir; Godot bir sonraki --import'ta yeniden içe aktarır.
 """
 import glob
@@ -62,10 +62,12 @@ def main():
     for imp in glob.glob(os.path.join(ROOT, "assets/hdri/*.exr.import")):
         n_hdr += patch(imp, {"compress/mode": "0", "mipmaps/generate": "false", "detect_3d/compress_to": "0",
                              "compress/high_quality": "false"})
-    # Baked lightmap EXR dosyaları: BPTC/ASTC sıkıştırmasını devre dışı bırak (VRAM %6 donmasını önler)
-    for imp in glob.glob(os.path.join(ROOT, BAKED_LEVELS_EXR)):
-        n_hdr += patch(imp, {"compress/mode": "0", "mipmaps/generate": "false", "detect_3d/compress_to": "0",
-                             "compress/high_quality": "false"})
+    # Fırınlanmış ışık haritaları: VRAM sıkıştırma (telefonda ASTC HDR, ~4× küçük). Seviye atlasları 512×1024'e
+    # indirildiği için sıkıştırma süresi de 4× kısaldı; CI .godot/imported önbelleğiyle yalnızca değişeni işler.
+    for pat in (BAKED_LEVELS_EXR, "scenes/baked/*.exr.import"):
+        for imp in glob.glob(os.path.join(ROOT, pat)):
+            n_hdr += patch(imp, {"compress/mode": "2", "compress/hdr_compression": "1", "mipmaps/generate": "false",
+                                 "detect_3d/compress_to": "0", "compress/high_quality": "false"})
     for pat, texel in STATIC_GLB.items():
         for imp in glob.glob(os.path.join(ROOT, pat + ".import")):
             n_glb += patch(imp, {"meshes/light_baking": "2", "meshes/lightmap_texel_size": texel})

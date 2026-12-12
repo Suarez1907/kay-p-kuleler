@@ -290,12 +290,22 @@ func _ready() -> void:
 
 
 # ---------- kayıt ----------
+## Kaydı okur: ana dosya bozuksa (yazarken uygulama kapanmış olabilir) bir önceki kayıt (.bak) kullanılır.
+static func _read_save(path: String):
+	if not FileAccess.file_exists(path):
+		return null
+	var d = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return d if d is Dictionary else null
+
 func _load_progress() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		var d = JSON.parse_string(FileAccess.open(SAVE_PATH, FileAccess.READ).get_as_text())
-		if d is Dictionary:
-			for k in d:
-				progress[k] = d[k]
+	var d = _read_save(SAVE_PATH)
+	if d == null:
+		d = _read_save(SAVE_PATH + ".bak")
+		if d != null:
+			_toast.call_deferred("Kayıt yedekten geri yüklendi")
+	if d is Dictionary:
+		for k in d:
+			progress[k] = d[k]
 	progress["unlocked"] = int(progress.get("unlocked", 1))
 	# bilgisayar parçaları: eski kayıtlarda tamamlanmış her seviyenin parçası verilir
 	if not progress.has("unlocked_parts"):
@@ -319,10 +329,32 @@ func _load_progress() -> void:
 		progress["seen"] = {}
 		progress["campaign"] = 2
 
+## Güvenli kayıt: önce geçici dosyaya yazılır ve okunup doğrulanır, sonra eski kayıt .bak olur ve yeni dosya
+## yerine konur. Yazma sırasında uygulama kapanırsa ya ana kayıt ya da yedek sağlam kalır.
 func _save_progress() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(progress))
+	var text := JSON.stringify(progress)
+	var tmp := SAVE_PATH + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(text)
+	f.flush()
+	f.close()
+	if FileAccess.get_file_as_string(tmp) != text:
+		return
+	var dir := DirAccess.open("user://")
+	if dir == null:
+		return
+	var main_name := SAVE_PATH.get_file()
+	if dir.file_exists(main_name):
+		if dir.file_exists(main_name + ".bak"):
+			dir.remove(main_name + ".bak")
+		dir.rename(main_name, main_name + ".bak")
+	if dir.rename(tmp.get_file(), main_name) != OK:
+		# yeniden adlandırma olmadıysa (nadir) doğrudan yaz; .bak zaten önceki sağlam kayıt
+		var g := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+		if g:
+			g.store_string(text)
 
 ## Ana sürüm eskiden bir WebView uygulamasıydı (aynı paket adı). Güncellemeden sonra eski ilerleme
 ## WebView'in localStorage'ında (LevelDB dosyaları) kalır; ilk açılışta oradan okunup birleştirilir.
@@ -397,6 +429,9 @@ static func _find_bytes(hay: PackedByteArray, needle: PackedByteArray, from: int
 		i = hay.find(first, i + 1)
 	return -1
 
+static func _is_num(v) -> bool:
+	return v is int or v is float
+
 func _export_code() -> String:
 	return "KK1:" + Marshalls.utf8_to_base64(JSON.stringify(progress))
 
@@ -406,22 +441,30 @@ func _import_code(code: String) -> bool:
 	if not code.begins_with("KK1:"):
 		return false
 	var data = JSON.parse_string(Marshalls.base64_to_utf8(code.substr(4)))
-	if not (data is Dictionary) or not data.has("unlocked"):
+	if not (data is Dictionary) or not _is_num(data.get("unlocked")):
 		return false
-	progress["unlocked"] = mini(levels.size(), maxi(int(progress["unlocked"]), int(data["unlocked"])))
-	var best: Dictionary = data.get("best", {})
-	for k in best:
-		var b = best[k]
-		var cur = progress["best"].get(k)
-		if b is Dictionary and b.has("blocks") and (cur == null or int(b["blocks"]) < int(cur["blocks"])):
-			progress["best"][k] = {"blocks": int(b["blocks"]), "stars": clampi(int(b.get("stars", 1)), 1, 3)}
-	var progs: Dictionary = data.get("progs", {})
-	for k in progs:
-		if not progress["progs"].has(k):
-			progress["progs"][k] = progs[k]
-	var seen: Dictionary = data.get("seen", {})
-	for k in seen:
-		progress["seen"][k] = 1
+	# elle bozulmuş kodlara karşı her alanın türü denetlenir; uymayan alan/girdi atlanır, içe aktarma yarıda kalmaz
+	progress["unlocked"] = clampi(maxi(int(progress["unlocked"]), int(data["unlocked"])), 1, levels.size())
+	var best = data.get("best", {})
+	if best is Dictionary:
+		for k in best:
+			var b = best[k]
+			if not (k is String and String(k).is_valid_int() and b is Dictionary and _is_num(b.get("blocks"))):
+				continue
+			var cur = progress["best"].get(k)
+			if not (cur is Dictionary and _is_num(cur.get("blocks"))) or int(b["blocks"]) < int(cur["blocks"]):
+				var stars = b.get("stars", 1)
+				progress["best"][k] = {"blocks": maxi(0, int(b["blocks"])), "stars": clampi(int(stars) if _is_num(stars) else 1, 1, 3)}
+	var progs = data.get("progs", {})
+	if progs is Dictionary:
+		for k in progs:
+			if k is String and progs[k] is String and not progress["progs"].has(k):
+				progress["progs"][k] = progs[k]
+	var seen = data.get("seen", {})
+	if seen is Dictionary:
+		for k in seen:
+			if k is String:
+				progress["seen"][k] = 1
 	_save_progress()
 	return true
 
@@ -874,7 +917,23 @@ func _bakegen_level(i: int) -> String:
 	var path := BAKED_DIR + "level_%03d.tscn" % (i + 1)
 	var err := ResourceSaver.save(ps, path)
 	root.free()
+	if err == OK:
+		_bakegen_write_sig(i)
 	return path if err == OK else ""
+
+## data/baked_sigs.json: fırınlanmış sahnenin hangi seviye tanımına ait olduğu (oyun imzası tutmayanı yüklemez,
+## CI de tutmayan sahne kalırsa durur)
+func _bakegen_write_sig(i: int) -> void:
+	const SIG_PATH := "res://data/baked_sigs.json"
+	var d := {}
+	if FileAccess.file_exists(SIG_PATH):
+		var j = JSON.parse_string(FileAccess.get_file_as_string(SIG_PATH))
+		if j is Dictionary:
+			d = j
+	d[str(i + 1)] = _level_sig(i)
+	var f := FileAccess.open(SIG_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(d, "", true))
+	f.close()
 
 func _bakegen_assembly() -> String:
 	# atölye: Blender atölye sahnesi (masa, raflar, softbox'lar) + statik dolgu/vurgu ışıkları + LightmapGI (yüksek kalite)
@@ -4338,6 +4397,9 @@ func _build_screens() -> void:
 	pmk.call("+", func(): cam_zoom = clampf(cam_zoom * 1.2, 0.4, 4.0), 46)
 	pmk.call("ROBO", _photo_focus_robot, 80)
 	pmk.call("● ÇEK", _photo_capture, 100, BP.Variant.PRIMARY)
+	var pop: Button = pmk.call("AÇ", func(): if _photo_last != "": OS.shell_open(_photo_last), 70)
+	pop.visible = false
+	ph.set_meta("open", pop)
 	pmk.call("ÇIK", _photo_exit, 70, BP.Variant.DANGER)
 	ph.set_meta("bar", pbar)
 
@@ -7289,6 +7351,8 @@ func _photo_input(ev: InputEvent) -> void:
 		cam_az += ev.relative.x * 0.35
 		photo_el = clampf(photo_el + ev.relative.y * 0.004, 0.12, 1.45)
 
+var _photo_last := ""
+
 func _photo_capture() -> void:
 	var ph: Control = screens["photo"]
 	var bar: Control = ph.get_meta("bar")
@@ -7301,13 +7365,20 @@ func _photo_capture() -> void:
 	var name := "kayip_kuleler_%s.png" % stamp
 	DirAccess.make_dir_recursive_absolute("user://photos")
 	var err := img.save_png("user://photos/" + name)
-	# mümkünse cihazın Resimler klasörüne de kopyala (izin yoksa sessizce atlanır)
-	var where := "uygulama klasörü"
+	# Galeriye: Android 11+ kapsamlı depolamada uygulama kendi oluşturduğu PNG'yi izinsiz olarak
+	# Pictures/KayipKuleler'e yazabilir ve sistem onu galeriye ekler. Yazılamadıysa (Android 10 ve öncesi)
+	# fotoğraf uygulama klasöründe kalır; "AÇ" düğmesi onu sistemin görüntüleyicisinde açar (oradan paylaş/kaydet).
+	var where := "uygulama klasörü · AÇ ile paylaş"
+	_photo_last = ProjectSettings.globalize_path("user://photos/" + name)
 	var pics := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	if pics != "":
 		var d := pics.path_join("KayipKuleler")
-		if DirAccess.make_dir_recursive_absolute(d) == OK and img.save_png(d.path_join(name)) == OK:
-			where = "Resimler/KayipKuleler"
+		DirAccess.make_dir_recursive_absolute(d)
+		if img.save_png(d.path_join(name)) == OK and FileAccess.file_exists(d.path_join(name)):
+			where = "Galeri › Resimler/KayipKuleler"
+			_photo_last = d.path_join(name)
+	if screens["photo"].has_meta("open"):
+		(screens["photo"].get_meta("open") as Button).visible = true
 	if err != OK:
 		_toast("Fotoğraf kaydedilemedi")
 		return
