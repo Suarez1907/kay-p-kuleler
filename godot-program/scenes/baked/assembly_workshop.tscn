@@ -1,7 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://clb4k5ckb6enx"]
 
-[ext_resource type="PackedScene" path="res://assets/models/scenes/workshop.glb" id="1_v122r"]
-[ext_resource type="Texture2D" path="res://assets/hdri/workshop_warm_2k.exr" id="2_dnasd"]
+[ext_resource type="PackedScene" uid="uid://p688dnvau8pn" path="res://assets/models/scenes/workshop.glb" id="1_v122r"]
+[ext_resource type="Texture2D" uid="uid://btethkyhs2agx" path="res://assets/hdri/workshop_warm_2k.exr" id="2_dnasd"]
+[ext_resource type="LightmapGIData" uid="uid://cob5uba3wr06k" path="res://scenes/baked/assembly_workshop.lmbake" id="3_dnasd"]
 
 [sub_resource type="PanoramaSkyMaterial" id="PanoramaSkyMaterial_d6anf"]
 panorama = ExtResource("2_dnasd")
@@ -13,7 +14,7 @@ radiance_size = 2
 
 [node name="BakedWorkshop" type="Node3D" unique_id=652070354]
 
-[node name="Workshop" type="Node3D" parent="." unique_id=882159830 instance=ExtResource("1_v122r")]
+[node name="Workshop" parent="." unique_id=882159830 instance=ExtResource("1_v122r")]
 
 [node name="BakeSun" type="DirectionalLight3D" parent="." unique_id=1105111989]
 transform = Transform3D(0.76822126, -0.48350778, 0.41959074, 0, 0.6554216, 0.7552632, -0.64018446, -0.58020926, 0.5035088, 5, 9, 6)
@@ -52,3 +53,4 @@ max_texture_size = 2048
 environment_mode = 2
 environment_custom_sky = SubResource("Sky_wdwww")
 environment_custom_energy = 2.0
+light_data = ExtResource("3_dnasd")
