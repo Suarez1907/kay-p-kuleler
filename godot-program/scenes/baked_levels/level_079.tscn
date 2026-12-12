@@ -1,10 +1,11 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bo3fugkl8gqwt"]
 
-[ext_resource type="PackedScene" path="res://assets/models/components/smd_transistor.glb" id="1_p0df0"]
-[ext_resource type="PackedScene" path="res://assets/models/components/relay.glb" id="2_o16w0"]
-[ext_resource type="PackedScene" path="res://assets/models/components/diode.glb" id="3_1kgtf"]
-[ext_resource type="PackedScene" path="res://assets/models/backdrops/backdrop_08.glb" id="6_8t02l"]
-[ext_resource type="Texture2D" path="res://assets/hdri/studio_softbox_2k.exr" id="7_8yd2c"]
+[ext_resource type="PackedScene" uid="uid://uvg6aqodhsyw" path="res://assets/models/components/smd_transistor.glb" id="1_p0df0"]
+[ext_resource type="PackedScene" uid="uid://3kqe7hyxj42c" path="res://assets/models/components/relay.glb" id="2_o16w0"]
+[ext_resource type="PackedScene" uid="uid://r6o1ccbv05di" path="res://assets/models/components/diode.glb" id="3_1kgtf"]
+[ext_resource type="PackedScene" uid="uid://mb23wax0i8f" path="res://assets/models/backdrops/backdrop_08.glb" id="6_8t02l"]
+[ext_resource type="LightmapGIData" uid="uid://bs0dnr6c12v4x" path="res://scenes/baked_levels/level_079.lmbake" id="6_3212e"]
+[ext_resource type="Texture2D" uid="uid://dm5o07fwcbyfi" path="res://assets/hdri/studio_softbox_2k.exr" id="7_8yd2c"]
 
 [sub_resource type="PanoramaSkyMaterial" id="PanoramaSkyMaterial_ovnix"]
 panorama = ExtResource("7_8yd2c")
@@ -26,7 +27,7 @@ metadata/kk_sig = "1:c95845861b97561509ed2ec03c40501f"
 [node name="model" type="Node3D" parent="Cells/c_0_0_0/comp" unique_id=220899509]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 
-[node name="smd_transistor2" type="Node3D" parent="Cells/c_0_0_0/comp/model" unique_id=1666052889 instance=ExtResource("1_p0df0")]
+[node name="smd_transistor2" parent="Cells/c_0_0_0/comp/model" unique_id=1666052889 instance=ExtResource("1_p0df0")]
 transform = Transform3D(0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0)
 
 [node name="c_1_0_0" type="Node3D" parent="Cells" unique_id=1656210322]
@@ -37,7 +38,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0)
 [node name="model" type="Node3D" parent="Cells/c_1_0_0/comp" unique_id=1075502490]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 
-[node name="smd_transistor2" type="Node3D" parent="Cells/c_1_0_0/comp/model" unique_id=700014095 instance=ExtResource("1_p0df0")]
+[node name="smd_transistor2" parent="Cells/c_1_0_0/comp/model" unique_id=700014095 instance=ExtResource("1_p0df0")]
 transform = Transform3D(0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0)
 
 [node name="c_2_0_0" type="Node3D" parent="Cells" unique_id=1308413280]
@@ -48,7 +49,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 0)
 [node name="model" type="Node3D" parent="Cells/c_2_0_0/comp" unique_id=389280815]
 transform = Transform3D(-4.371139e-08, 0, -1, 0, 1, 0, 1, 0, -4.371139e-08, 0, -0.5, 0)
 
-[node name="diode2" type="Node3D" parent="Cells/c_2_0_0/comp/model" unique_id=1615320329 instance=ExtResource("3_1kgtf")]
+[node name="diode2" parent="Cells/c_2_0_0/comp/model" unique_id=1615320329 instance=ExtResource("3_1kgtf")]
 transform = Transform3D(0.9433963, 0, 0, 0, 0.9433963, 0, 0, 0, 0.9433963, 0, 0, 0)
 
 [node name="c_3_0_0" type="Node3D" parent="Cells" unique_id=2142433903]
@@ -59,7 +60,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 0)
 [node name="model" type="Node3D" parent="Cells/c_3_0_0/comp" unique_id=1496275871]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 
-[node name="smd_transistor2" type="Node3D" parent="Cells/c_3_0_0/comp/model" unique_id=99330875 instance=ExtResource("1_p0df0")]
+[node name="smd_transistor2" parent="Cells/c_3_0_0/comp/model" unique_id=99330875 instance=ExtResource("1_p0df0")]
 transform = Transform3D(0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0)
 
 [node name="c_3_0_-1" type="Node3D" parent="Cells" unique_id=1807749909]
@@ -70,7 +71,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, -1)
 [node name="model" type="Node3D" parent="Cells/c_3_0_-1/comp" unique_id=1333057964]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 
-[node name="smd_transistor2" type="Node3D" parent="Cells/c_3_0_-1/comp/model" unique_id=806798860 instance=ExtResource("1_p0df0")]
+[node name="smd_transistor2" parent="Cells/c_3_0_-1/comp/model" unique_id=806798860 instance=ExtResource("1_p0df0")]
 transform = Transform3D(0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0)
 
 [node name="c_3_0_-2" type="Node3D" parent="Cells" unique_id=355280168]
@@ -81,7 +82,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, -2)
 [node name="model" type="Node3D" parent="Cells/c_3_0_-2/comp" unique_id=482090409]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 
-[node name="relay2" type="Node3D" parent="Cells/c_3_0_-2/comp/model" unique_id=547197915 instance=ExtResource("2_o16w0")]
+[node name="relay2" parent="Cells/c_3_0_-2/comp/model" unique_id=547197915 instance=ExtResource("2_o16w0")]
 
 [node name="c_4_0_0" type="Node3D" parent="Cells" unique_id=156355422]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0)
@@ -91,7 +92,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 0)
 [node name="model" type="Node3D" parent="Cells/c_4_0_0/comp" unique_id=1966444289]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 
-[node name="smd_transistor2" type="Node3D" parent="Cells/c_4_0_0/comp/model" unique_id=2118839211 instance=ExtResource("1_p0df0")]
+[node name="smd_transistor2" parent="Cells/c_4_0_0/comp/model" unique_id=2118839211 instance=ExtResource("1_p0df0")]
 transform = Transform3D(0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0)
 
 [node name="c_5_0_0" type="Node3D" parent="Cells" unique_id=811167439]
@@ -102,7 +103,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0, 0)
 [node name="model" type="Node3D" parent="Cells/c_5_0_0/comp" unique_id=74073492]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 
-[node name="smd_transistor2" type="Node3D" parent="Cells/c_5_0_0/comp/model" unique_id=1195948704 instance=ExtResource("1_p0df0")]
+[node name="smd_transistor2" parent="Cells/c_5_0_0/comp/model" unique_id=1195948704 instance=ExtResource("1_p0df0")]
 transform = Transform3D(0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0, 0.9090909, 0, 0, 0)
 
 [node name="c_6_0_0" type="Node3D" parent="Cells" unique_id=59891617]
@@ -113,11 +114,11 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0, 0)
 [node name="model" type="Node3D" parent="Cells/c_6_0_0/comp" unique_id=224356651]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 
-[node name="relay2" type="Node3D" parent="Cells/c_6_0_0/comp/model" unique_id=1748947506 instance=ExtResource("2_o16w0")]
+[node name="relay2" parent="Cells/c_6_0_0/comp/model" unique_id=1748947506 instance=ExtResource("2_o16w0")]
 
 [node name="Stairs" type="Node3D" parent="." unique_id=825004866]
 
-[node name="Backdrop" type="Node3D" parent="." unique_id=576034854 instance=ExtResource("6_8t02l")]
+[node name="Backdrop" parent="." unique_id=576034854 instance=ExtResource("6_8t02l")]
 transform = Transform3D(0.6, 0, 0, 0, 0.6, 0, 0, 0, 0.6, 3.5, -6, -1)
 
 [node name="BakeSun" type="DirectionalLight3D" parent="." unique_id=1373704805]
@@ -150,3 +151,4 @@ max_texture_size = 2048
 environment_mode = 2
 environment_custom_sky = SubResource("Sky_1vabs")
 environment_custom_energy = 2.0
+light_data = ExtResource("6_3212e")
