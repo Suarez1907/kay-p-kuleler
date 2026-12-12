@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths: ['godot-program/**', 'tools/godot-android-export.sh', '.github/workflows/godot-program-android.yml']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ['godot-program/**', 'tools/godot-android-export.sh', '.github/workflows/godot-program-android.yml']
   workflow_dispatch:
     inputs:
@@ -27,6 +28,8 @@ env:
 
 jobs:
   test-export:
+    # Tessera VPS'in yerelde doğruladığı taslak PR'da atlanır; PR incelemeye hazır işaretlenince çalışır.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || !contains(github.event.pull_request.body, '<!-- tessera:local-verified -->') }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
