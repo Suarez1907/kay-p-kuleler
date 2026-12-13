@@ -149,7 +149,7 @@ jobs:
           tools/godot-android-export.sh "$PWD/dist/KayipKuleler-$VER.apk" release
           echo "VER=$VER" >> "$GITHUB_ENV"
 
-      - name: Google Play App Bundle (.aab, Gradle) — zorunlu: üretilemezse derleme kırmızı
+      - name: "Google Play App Bundle (.aab, Gradle) — zorunlu: üretilemezse derleme kırmızı"
         shell: bash
         run: |
           export GODOT="$HOME/godot48/godot"
