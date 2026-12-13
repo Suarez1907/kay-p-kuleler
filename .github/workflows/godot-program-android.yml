@@ -96,7 +96,9 @@ jobs:
         run: |
           G="$HOME/godot48/godot"; chmod +x "$G"; "$G" --headless --version
           cd godot-program
-          timeout 5400 "$G" --headless --import >/dev/null 2>&1 || true
+          # Önbelleksiz (ör. main'deki ilk) tam içe aktarma 2K dokuları ve ışık haritalarını sıkıştırırken tüm çekirdekleri
+          # doldurur; düşük öncelikle çalışır ki GitHub çalıştırıcı ajanı yanıt verebilsin ("runner lost communication").
+          timeout 5400 nice -n 19 "$G" --headless --import >/dev/null 2>&1 || true
           timeout 180 "$G" --headless --script res://tests/run_programs.gd 2>&1 | grep -E "seviye|HATA|SCRIPT ERROR"; test "${PIPESTATUS[0]}" -eq 0
           timeout 180 "$G" --headless --script res://tests/run_themes.gd 2>&1 | grep -E "themes|HATA|SCRIPT ERROR"; test "${PIPESTATUS[0]}" -eq 0
           timeout 180 "$G" --headless -- --autotest 2>&1 | grep -E "autotest|SCRIPT ERROR"; test "${PIPESTATUS[0]}" -eq 0
