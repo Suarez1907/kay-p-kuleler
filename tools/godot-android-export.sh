@@ -2,7 +2,7 @@
 # Godot projesini Android APK olarak dışa aktarır (yerelde ve GitHub Actions'ta aynı betik).
 # PROJECT: proje klasörü (varsayılan godot; programlama prototipi için godot-program).
 # RELEASE_KEYSTORE / RELEASE_KEY_ALIAS / RELEASE_KEY_PASS: sürüm imzası için kalıcı anahtar (verilmezse debug anahtarı).
-# Gerekenler: GODOT (Godot 4.x çalıştırılabilir yolu; klasik proje 4.3, godot-program 4.8 beta),
+# Gerekenler: GODOT (Godot 4.x çalıştırılabilir yolu; klasik proje 4.3, godot-program 4.8),
 # ANDROID_HOME (veya ANDROID_SDK_ROOT), JAVA_HOME (JDK 17),
 # ~/.local/share/godot/export_templates/<sürüm>/android_{debug,release}.apk (ör. 4.3.stable, 4.8.beta4)
 set -euo pipefail

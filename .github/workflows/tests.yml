@@ -47,12 +47,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Godot 4.8 beta 4
+      - name: Godot 4.8 (kararlı)
         run: |
           mkdir -p "$HOME/godot48"
-          curl -fsSL -o /tmp/g.zip https://github.com/godotengine/godot-builds/releases/download/4.8-beta4/Godot_v4.8-beta4_linux.x86_64.zip
+          curl -fsSL -o /tmp/g.zip https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
           unzip -q /tmp/g.zip -d "$HOME/godot48"
-          mv "$HOME/godot48"/Godot_v4.8-beta4_linux.x86_64 "$HOME/godot48/godot"
+          mv "$HOME/godot48"/Godot_v4.8-stable_linux.x86_64 "$HOME/godot48/godot"
           chmod +x "$HOME/godot48/godot"
           "$HOME/godot48/godot" --version
       - name: 100 devre seviyesi çözülür, par ve röle bağları tutarlı

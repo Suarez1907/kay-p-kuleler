@@ -9,10 +9,10 @@ const ROW_NAME := {"main": "Ana programın", "p1": "F1'in", "p2": "F2'nin"}
 const COND_NAME := {"o": "yeşil", "x": "turuncu"}
 
 static func _cmd(c: String) -> String:
-	return Program.COMMANDS[c]["name"] if Program.COMMANDS.has(c) else c
+	return I18n.t(Program.COMMANDS[c]["name"]) if Program.COMMANDS.has(c) else c
 
 static func _where(ev: Dictionary) -> String:
-	return "%s %d. bloğunda (%s)" % [ROW_NAME[ev["proc"]], int(ev["idx"]) + 1, _cmd(ev["c"])]
+	return I18n.t("%s %d. bloğunda (%s)") % [I18n.t(ROW_NAME[ev["proc"]]), int(ev["idx"]) + 1, _cmd(ev["c"])]
 
 static func _calls_self(prog: Dictionary, row: String) -> Dictionary:
 	var key := "1" if row == "p1" else "2"
@@ -40,9 +40,9 @@ static func _use_note(L: PuzzleLogic, run: Dictionary) -> String:
 	var fk := String(run.get("faced", ""))
 	if fk == "" or run.get("used_A", false) or not ("A" in L.def.get("cmds", [])):
 		return ""
-	var verb: String = {"kutu": "itebilirdi", "kol": "çevirebilirdi", "çark": "döndürebilirdi", "top": "yuvarlayabilirdi"}[fk]
-	var gen: String = {"kutu": "kutunun", "kol": "kolun", "çark": "çarkın", "top": "topun"}[fk]
-	return " Gözlemim: Robo bir %s önünde durdu ama hiç Kullan demedi — Kullan ile onu %s." % [gen, verb]
+	var verb: String = I18n.t({"kutu": "itebilirdi", "kol": "çevirebilirdi", "çark": "döndürebilirdi", "top": "yuvarlayabilirdi"}[fk])
+	var gen: String = I18n.t({"kutu": "kutunun", "kol": "kolun", "çark": "çarkın", "top": "topun"}[fk])
+	return I18n.t(" Gözlemim: Robo bir %s önünde durdu ama hiç Kullan demedi — Kullan ile onu %s.") % [gen, verb]
 
 ## run: {last, first_bump, bumps, faced, used_A}
 ## Dönüş: {title, text, focus: {row, idx} | null}
@@ -50,33 +50,33 @@ static func analyze(L: PuzzleLogic, prog: Dictionary, s: Dictionary, reason: Str
 	var last = run.get("last")
 	var fb = run.get("first_bump")
 	var bumps := int(run.get("bumps", 0))
-	var out := {"title": "Nova'nın analizi", "text": "", "focus": null}
+	var out := {"title": I18n.t("Nova'nın analizi"), "text": "", "focus": null}
 	match reason:
 		"dead":
 			if last != null and last["c"] == "W":
-				out["text"] = "Mola sırasında Robo'nun altındaki zemin kayboldu ve Robo düştü. Bakış açısını ya da platformu değiştirmeden önce Robo'yu sağlam bir zemine götür."
+				out["text"] = I18n.t("Mola sırasında Robo'nun altındaki zemin kayboldu ve Robo düştü. Bakış açısını ya da platformu değiştirmeden önce Robo'yu sağlam bir zemine götür.")
 			elif last != null:
-				out["text"] = "Robo, %s sonra altındaki zemini kaybetti ve düştü. Bu adımdan önce zeminin sağlam kalacağından emin ol: çöken taşlar, kayan platformlar ve hayalet bloklar yer değiştirebilir." % _where(last)
+				out["text"] = I18n.t("Robo, %s sonra altındaki zemini kaybetti ve düştü. Bu adımdan önce zeminin sağlam kalacağından emin ol: çöken taşlar, kayan platformlar ve hayalet bloklar yer değiştirebilir.") % _where(last)
 				out["focus"] = {"row": last["proc"], "idx": last["idx"]}
 			else:
-				out["text"] = "Robo düştü. Programı adım adım (⏭) çalıştırıp hangi anda zeminin kaybolduğunu izle."
+				out["text"] = I18n.t("Robo düştü. Programı adım adım (⏭) çalıştırıp hangi anda zeminin kaybolduğunu izle.")
 		"limit":
-			var t := "Robo %d komutu aştı ama kristale ulaşamadı: program bir döngüde dönüp duruyor." % Program.MAX_STEPS
+			var t := I18n.t("Robo %d komutu aştı ama kristale ulaşamadı: program bir döngüde dönüp duruyor.") % Program.MAX_STEPS
 			for row in ["p1", "p2"]:
 				var rec := _calls_self(prog, row)
 				if not rec.is_empty() and rec["k"] == "" and not L.def.get("conds", false):
-					t += " %s kendini koşulsuz çağırıyor; desenin kristale gerçekten götürdüğünü kontrol et." % ("F1" if row == "p1" else "F2")
+					t += I18n.t(" %s kendini koşulsuz çağırıyor; desenin kristale gerçekten götürdüğünü kontrol et.") % ("F1" if row == "p1" else "F2")
 					break
 			if fb != null:
-				t += " Robo ilk kez %s takıldı; döngü orada tıkanıyor olabilir." % _where(fb)
+				t += I18n.t(" Robo ilk kez %s takıldı; döngü orada tıkanıyor olabilir.") % _where(fb)
 				out["focus"] = {"row": fb["proc"], "idx": fb["idx"]}
 			elif L.def.get("conds", false):
-				t += " Sonsuz bir döngüden çıkmak için koşullu bloklar kullan: örneğin önü kapalıyken dönmeyi ya da durmayı dene."
+				t += I18n.t(" Sonsuz bir döngüden çıkmak için koşullu bloklar kullan: örneğin önü kapalıyken dönmeyi ya da durmayı dene.")
 			out["text"] = t + _use_note(L, run)
 		"loop":
-			out["text"] = "Fonksiyon hiçbir şey yapmadan kendini çağırıyor: bütün bloklar koşul yüzünden atlanıyor. Kendini çağıran bloğu da koşullu yap (ör. yeşil F1) ki Robo duvara gelince döngü bitsin."
+			out["text"] = I18n.t("Fonksiyon hiçbir şey yapmadan kendini çağırıyor: bütün bloklar koşul yüzünden atlanıyor. Kendini çağıran bloğu da koşullu yap (ör. yeşil F1) ki Robo duvara gelince döngü bitsin.")
 		"depth":
-			out["text"] = "Çok fazla iç içe çağrı oldu: fonksiyonlar birbirini bitirmeden çağırıyor. Kendini çağıran bloğu fonksiyonun en sonuna koy; böylece döngü yığını büyütmeden döner."
+			out["text"] = I18n.t("Çok fazla iç içe çağrı oldu: fonksiyonlar birbirini bitirmeden çağırıyor. Kendini çağıran bloğu fonksiyonun en sonuna koy; böylece döngü yığını büyütmeden döner.")
 		_:
 			var path = L.find_path(s, L.goal)
 			if fb != null:
@@ -84,23 +84,23 @@ static func analyze(L: PuzzleLogic, prog: Dictionary, s: Dictionary, reason: Str
 				var bi := int(fb["idx"])
 				var prev = row[bi - 1] if bi > 0 and bi - 1 < row.size() else null
 				if prev != null and prev["c"] in ["L", "R"]:
-					out["text"] = "Robo %s ilk kez takıldı. Hemen önceki “%s” bloğuna bak: Robo yanlış yöne dönmüş olabilir." % [_where(fb), _cmd(prev["c"])]
+					out["text"] = I18n.t("Robo %s ilk kez takıldı. Hemen önceki “%s” bloğuna bak: Robo yanlış yöne dönmüş olabilir.") % [_where(fb), _cmd(prev["c"])]
 					out["focus"] = {"row": fb["proc"], "idx": bi - 1}
 				else:
-					out["text"] = "Robo %s ilk kez bir engele takıldı. Bu bloktan önce Robo'nun doğru yöne baktığından emin ol; gerekirse adım adım (⏭) çalıştır." % _where(fb)
+					out["text"] = I18n.t("Robo %s ilk kez bir engele takıldı. Bu bloktan önce Robo'nun doğru yöne baktığından emin ol; gerekirse adım adım (⏭) çalıştır.") % _where(fb)
 					out["focus"] = {"row": fb["proc"], "idx": bi}
 				if bumps > 1:
-					out["text"] += " Toplam %d takılma oldu." % bumps
+					out["text"] += I18n.t(" Toplam %d takılma oldu.") % bumps
 				if path != null:
-					out["text"] += " Program bittiğinde kristale %d adım vardı." % path.size()
+					out["text"] += I18n.t(" Program bittiğinde kristale %d adım vardı.") % path.size()
 			elif path != null:
 				var n: int = path.size()
 				if n <= 3:
-					out["text"] = "Çok yaklaştın! Program bittiğinde Robo kristale yalnızca %d adım uzaktaydı. Programın sonuna birkaç blok ekle." % n
+					out["text"] = I18n.t("Çok yaklaştın! Program bittiğinde Robo kristale yalnızca %d adım uzaktaydı. Programın sonuna birkaç blok ekle.") % n
 				else:
-					out["text"] = "Program bitti ama Robo kristale daha %d adım uzakta. Tekrar eden bir desen varsa onu bir fonksiyona koyup döngüye çevirebilirsin." % n
+					out["text"] = I18n.t("Program bitti ama Robo kristale daha %d adım uzakta. Tekrar eden bir desen varsa onu bir fonksiyona koyup döngüye çevirebilirsin.") % n
 			else:
-				out["text"] = "Program bitti ama Robo'nun bulunduğu yerden kristale yürüyerek gidilemiyor. Önce bir mekanizmayı (kol, çark, kutu) kullanman ya da dünyayı değiştirmen gerekiyor olabilir."
+				out["text"] = I18n.t("Program bitti ama Robo'nun bulunduğu yerden kristale yürüyerek gidilemiyor. Önce bir mekanizmayı (kol, çark, kutu) kullanman ya da dünyayı değiştirmen gerekiyor olabilir.")
 			out["text"] += _use_note(L, run)
 	return out
 
@@ -136,4 +136,4 @@ static func suggest(def: Dictionary, prog: Dictionary) -> String:
 				best = {"save": save, "reps": reps, "names": names}
 	if int(best["save"]) <= 0:
 		return ""
-	return "Nova: ana programda “%s” deseni %d kez tekrar ediyor. Onu %s'e taşırsan %d blok kazanırsın." % [", ".join(best["names"]), best["reps"], "F1" if free_row == "p1" else "F2", best["save"]]
+	return I18n.t("Nova: ana programda “%s” deseni %d kez tekrar ediyor. Onu %s'e taşırsan %d blok kazanırsın.") % [", ".join(best["names"]), best["reps"], "F1" if free_row == "p1" else "F2", best["save"]]

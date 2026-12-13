@@ -143,9 +143,9 @@ func setup(m: String, unlocked_ids: Array, pid := 0) -> void:
 		var mx := maxf(sz.x, maxf(sz.y, sz.z))
 		_close = {"target": p.assembly_position, "dist": clampf(mx * 3.2 + 0.8, 1.6, 6.5), "yaw": yaw, "pitch": deg_to_rad(30.0)}
 		_mid = {"target": _overview["target"].lerp(p.assembly_position, 0.45), "dist": lerpf(_overview["dist"], _close["dist"], 0.5), "yaw": yaw - 0.25, "pitch": deg_to_rad(28.0)}
-		lbl_caption.text = "Parça %d/%d: %s — Takıldı" % [part_id, PCPartLibrary.COUNT, p.part_name]
-		lbl_sub.text = "Faz %d · %s   ·   Toplanan: %d/%d" % [p.phase_index + 1, p.phase_name, all_ids.size(), PCPartLibrary.COUNT]
-		lbl_title.text = "MONTAJ"
+		lbl_caption.text = I18n.t("Parça %d/%d: %s — Takıldı") % [part_id, PCPartLibrary.COUNT, I18n.t(p.part_name)]
+		lbl_sub.text = I18n.t("Faz %d · %s   ·   Toplanan: %d/%d") % [p.phase_index + 1, p.phase_name, all_ids.size(), PCPartLibrary.COUNT]
+		lbl_title.text = I18n.t("MONTAJ")
 		_badge.text = "%d/%d" % [all_ids.size(), PCPartLibrary.COUNT]
 		caption_box.modulate.a = 0.0
 		_apply_cam(_overview)
@@ -165,9 +165,9 @@ func setup(m: String, unlocked_ids: Array, pid := 0) -> void:
 		var f := _frame(b, 1.05)
 		cam_target = f["target"]
 		dist = f["dist"]
-		lbl_title.text = "BİLGİSAYARIM"
+		lbl_title.text = I18n.t("BİLGİSAYARIM")
 		_batch_static.call_deferred()
-		lbl_caption.text = "Sürükle: döndür · iki parmak: yakınlaştır"
+		lbl_caption.text = I18n.t("Sürükle: döndür · iki parmak: yakınlaştır")
 		lbl_sub.text = _phase_summary()
 		caption_box.modulate.a = 1.0
 		_update_cam()
@@ -197,7 +197,7 @@ func _phase_summary() -> String:
 	for n in per:
 		if n == 10:
 			done += 1
-	return "Tamamlanan faz: %d/10   ·   Son: %s   ·   Sıradaki: %s" % [done, _last_name(), _next_name()]
+	return I18n.t("Tamamlanan faz: %d/10   ·   Son: %s   ·   Sıradaki: %s") % [done, _last_name(), _next_name()]
 
 func _last_name() -> String:
 	var best := 0
@@ -205,13 +205,13 @@ func _last_name() -> String:
 		best = maxi(best, int(id))
 	if best <= 0:
 		return "—"
-	return PCPartLibrary.part(best).part_name
+	return I18n.t(PCPartLibrary.part(best).part_name)
 
 func _next_name() -> String:
 	for i in range(1, PCPartLibrary.COUNT + 1):
 		if not (i in unlocked):
-			return PCPartLibrary.part(i).part_name
-	return "— bilgisayar tamamlandı!"
+			return I18n.t(PCPartLibrary.part(i).part_name)
+	return I18n.t("— bilgisayar tamamlandı!")
 
 func _spawn(id: int) -> Node3D:
 	var n := PartBuilder.build(PCPartLibrary.part(id))
@@ -476,7 +476,7 @@ func _build_ui() -> void:
 	tph.add_theme_constant_override("separation", 12)
 	var tv := VBoxContainer.new()
 	tv.add_theme_constant_override("separation", -4)
-	tv.add_child(BP.tag("SYS // BİLGİSAYAR", 12, Color(BP.ACCENT_CYAN, 0.8)))
+	tv.add_child(BP.tag(I18n.t("SYS // BİLGİSAYAR"), 12, Color(BP.ACCENT_CYAN, 0.8)))
 	lbl_title = UIKit.label("", 24, BP.TEXT_PRIMARY, UIKit.font_black)
 	tv.add_child(lbl_title)
 	tph.add_child(tv)
@@ -489,11 +489,11 @@ func _build_ui() -> void:
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_child(sp)
-	_btn_style = UIKit.button("ÖZELLEŞTİR", Color.WHITE, _toggle_style, 18, "gear", UIKit.INK, 48)
+	_btn_style = UIKit.button(I18n.t("ÖZELLEŞTİR"), Color.WHITE, _toggle_style, 18, "gear", UIKit.INK, 48)
 	top.add_child(_btn_style)
-	btn_test = UIKit.button("MONTAJI TEST ET (+1)", BP.ACCENT_AMBER, func(): test_requested.emit(), 18, "sparkle", UIKit.INK, 48)
+	btn_test = UIKit.button(I18n.t("MONTAJI TEST ET (+1)"), BP.ACCENT_AMBER, func(): test_requested.emit(), 18, "sparkle", UIKit.INK, 48)
 	top.add_child(btn_test)
-	btn_skip = UIKit.button("GEÇ", Color.WHITE, _skip, 20, "step", UIKit.INK, 48)
+	btn_skip = UIKit.button(I18n.t("GEÇ"), Color.WHITE, _skip, 20, "step", UIKit.INK, 48)
 	top.add_child(btn_skip)
 	# alt yazı kartı (montaj sırasında parça adı)
 	var cb := PanelContainer.new()
@@ -520,7 +520,7 @@ func _build_ui() -> void:
 	_sys_lbl = BP.tag("", 13, BP.ACCENT_AMBER)
 	_sys_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sh.add_child(_sys_lbl)
-	var last := UIKit.button("SON PARÇA", UIKit.GOLD, _focus_newest, 14, "", UIKit.INK, 40)
+	var last := UIKit.button(I18n.t("SON PARÇA"), UIKit.GOLD, _focus_newest, 14, "", UIKit.INK, 40)
 	sh.add_child(last)
 	_bottom.add_child(sh)
 	_sys_bar = BP.Bar.new(0.0, 4.0)
@@ -538,9 +538,9 @@ func _build_ui() -> void:
 	_style_panel.add_theme_stylebox_override("panel", BP.modal_box(16))
 	_style_panel.visible = false
 	add_child(_style_panel)
-	btn_next = UIKit.button("SONRAKİ SEVİYE", UIKit.GREEN, func(): next_level.emit(), 22, "play", Color.WHITE, 60)
+	btn_next = UIKit.button(I18n.t("SONRAKİ SEVİYE"), UIKit.GREEN, func(): next_level.emit(), 22, "play", Color.WHITE, 60)
 	add_child(btn_next)
-	lbl_hint = BP.tag("BASILI TUT: 2× HIZ", 13)
+	lbl_hint = BP.tag(I18n.t("BASILI TUT: 2× HIZ"), 13)
 	add_child(lbl_hint)
 	resized.connect(_layout)
 
@@ -548,9 +548,9 @@ func _render_bottom() -> void:
 	for c in _phase_cards.get_children():
 		c.queue_free()
 	var total := unlocked.size()
-	_sys_lbl.text = "SİSTEM MONTAJI // %%%d   ·   SIRADAKİ: %s" % [int(round(100.0 * total / PCPartLibrary.COUNT)), _next_name().to_upper()]
+	_sys_lbl.text = I18n.t("SİSTEM MONTAJI // %%%d   ·   SIRADAKİ: %s") % [int(round(100.0 * total / PCPartLibrary.COUNT)), _next_name().to_upper()]
 	_sys_bar.set_value(float(total) / PCPartLibrary.COUNT)
-	var names := ["ANAKART", "PSU", "CPU", "RAM", "DEPOLAMA", "GPU", "SOĞUTMA", "I/O", "KASA", "ÇEKİRDEK"]
+	var names := [I18n.t("ANAKART"), "PSU", "CPU", "RAM", I18n.t("DEPOLAMA"), "GPU", I18n.t("SOĞUTMA"), "I/O", I18n.t("KASA"), I18n.t("ÇEKİRDEK")]
 	for ph in 10:
 		var n := 0
 		for id in unlocked:
@@ -589,7 +589,7 @@ func _focus_phase(ph: int) -> void:
 	_focus_ph = ph
 	_idle = 0.0
 	if ids.is_empty():
-		lbl_caption.text = "Faz %d henüz boş" % (ph + 1)
+		lbl_caption.text = I18n.t("Faz %d henüz boş") % (ph + 1)
 		lbl_sub.text = _phase_summary()
 		_render_bottom.call_deferred()
 		return
@@ -598,8 +598,8 @@ func _focus_phase(ph: int) -> void:
 	dist = f["dist"]
 	var names: PackedStringArray = PackedStringArray()
 	for id in ids:
-		names.append(PCPartLibrary.part(int(id)).part_name)
-	lbl_caption.text = "Faz %02d · %d/10 parça" % [ph + 1, ids.size()]
+		names.append(I18n.t(PCPartLibrary.part(int(id)).part_name))
+	lbl_caption.text = I18n.t("Faz %02d · %d/10 parça") % [ph + 1, ids.size()]
 	lbl_sub.text = ", ".join(names)
 	_render_bottom.call_deferred()
 
@@ -613,8 +613,8 @@ func _focus_newest() -> void:
 	var f := _frame(PCPartLibrary.bounds([best]), 1.4)
 	cam_target = f["target"]
 	dist = f["dist"]
-	lbl_caption.text = "Parça %d · %s" % [best, PCPartLibrary.part(best).part_name]
-	lbl_sub.text = "Faz %d · %s" % [(best - 1) / 10 + 1, PCPartLibrary.part(best).phase_name]
+	lbl_caption.text = I18n.t("Parça %d · %s") % [best, I18n.t(PCPartLibrary.part(best).part_name)]
+	lbl_sub.text = I18n.t("Faz %d · %s") % [(best - 1) / 10 + 1, PCPartLibrary.part(best).phase_name]
 
 func _toggle_style() -> void:
 	_style_panel.visible = not _style_panel.visible
@@ -629,8 +629,8 @@ func _update_style_panel() -> void:
 		c.queue_free()
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
-	v.add_child(BP.tag("PC // ÖZELLEŞTİRME", 12))
-	for grp in [["KASA RENGİ", "case", CASE_COLORS], ["RGB IŞIK", "rgb", RGB_COLORS], ["FAN", "fan", FAN_MODES]]:
+	v.add_child(BP.tag(I18n.t("PC // ÖZELLEŞTİRME"), 12))
+	for grp in [[I18n.t("KASA RENGİ"), "case", CASE_COLORS], [I18n.t("RGB IŞIK"), "rgb", RGB_COLORS], ["FAN", "fan", FAN_MODES]]:
 		v.add_child(BP.tag(grp[0], 11, BP.TEXT_MUTED))
 		var h := HFlowContainer.new()
 		h.add_theme_constant_override("h_separation", 6)
@@ -809,7 +809,7 @@ func advance(dt: float) -> void:
 		btn_skip.visible = false
 		lbl_hint.visible = false
 		btn_next.visible = true
-		UIKit.set_text(btn_next, "Bilgisayarıma dön" if from_showcase else "Sonraki Seviye")
+		UIKit.set_text(btn_next, I18n.t("Bilgisayarıma dön") if from_showcase else I18n.t("Sonraki Seviye"))
 		_layout()
 		UIKit.pop_in(btn_next, 0.0, 0.5)
 		for id in nodes:
@@ -846,7 +846,7 @@ func _advance_cinematic() -> void:
 		btn_skip.visible = false
 		lbl_hint.visible = false
 		btn_next.visible = true
-		UIKit.set_text(btn_next, "BİLGİSAYARIMA DÖN" if from_showcase else "SONRAKİ SEVİYE")
+		UIKit.set_text(btn_next, I18n.t("BİLGİSAYARIMA DÖN") if from_showcase else I18n.t("SONRAKİ SEVİYE"))
 		_layout()
 		UIKit.pop_in(btn_next, 0.0, 0.5)
 

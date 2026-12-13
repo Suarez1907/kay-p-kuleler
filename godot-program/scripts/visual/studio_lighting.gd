@@ -47,7 +47,7 @@ static func apply(env: Environment, path := STUDIO, energy := 1.0, sky_mix := 0.
 	env.glow_enabled = true
 	env.glow_hdr_threshold = 1.55
 	# ince temas gölgesi (SSAO yalnızca Forward+ renderer'da çalışır; Mobile renderer'da yok sayılır)
-	env.ssao_enabled = true
+	env.ssao_enabled = RenderingServer.get_current_rendering_method() == "forward_plus"
 	env.ssao_intensity = 0.8
 	env.ssao_radius = 0.45
 

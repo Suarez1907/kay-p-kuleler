@@ -23,9 +23,9 @@ permissions:
   contents: write
 
 env:
-  # Godot 4.8 beta 4 (ön sürümler godotengine/godot-builds deposunda yayınlanır)
+  # Godot 4.8 kararlı (godotengine/godot-builds deposundan)
   GODOT_VERSION: '4.8'
-  GODOT_STATUS: 'beta4'
+  GODOT_STATUS: 'stable'
 
 jobs:
   test-export:
@@ -43,8 +43,8 @@ jobs:
 
       - uses: android-actions/setup-android@v4.0.4
         with:
-          # Godot 4.8 beta 4 (güncel derleme) build-tools 36.1.0 ve platform 36 arar.
-          # 34, önbellekteki daha eski 4.8 beta ile dışa aktarma için duruyor.
+          # Godot 4.8 build-tools 36.1.0 ve platform 36 arar.
+          # 34 eski şablonlar için duruyor.
           packages: 'platform-tools build-tools;34.0.0 build-tools;36.1.0 platforms;android-34 platforms;android-36'
 
       - name: Godot ve şablon önbelleği

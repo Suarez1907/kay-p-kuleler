@@ -14,7 +14,7 @@ sonunda kendi bilgisayarını parça parça toplamış olursun.
   <img src="screenshots/v2-p_l25.png" width="200" alt="Oyun ekranı (dikey)">
 </p>
 
-* **Sürüm:** v3.7.0 — `godot-program/` (Godot 4.8 beta 4, Mobile/Vulkan renderer, GDScript)
+* **Sürüm:** v3.7.0 — `godot-program/` (Godot 4.8 kararlı, Mobile/Vulkan renderer, GDScript)
 * **İndir:** [Releases › son sürüm](../../releases/latest) (`KayipKuleler-<sürüm>.apk`; Google Play için `.aab`)
 * **Tanıtım ve gizlilik politikası:** https://suarez1907.github.io/kay-p-kuleler/ ·
   [gizlilik.html](https://suarez1907.github.io/kay-p-kuleler/gizlilik.html)
@@ -85,5 +85,5 @@ saklanır; ana dalda yalnızca güncel oyun durur.
 
 ## Bilinen sınırlamalar
 
-* Motor Godot 4.8 **beta 4**; 4.8 kararlı sürümü çıkınca geçilecek (`GODOT_STATUS` iş akışında tek satır).
+* Motor Godot 4.8 kararlı (v3.7.0 ile beta 4'ten geçildi).
 * Hedef cihazlar üst ve orta seviye telefonlar; gerçek bir orta seviye cihazda (4 GB RAM, Mali-G57 sınıfı) ölçüm bekliyor.

@@ -35,15 +35,15 @@ jobs:
           restore-keys: |
             godot-import-${{ runner.os }}-
 
-      - name: Godot 4.8 beta 4 kur
+      - name: Godot 4.8 (kararlı) kur
         working-directory: .
         run: |
           echo "::group::ADIM: godot-kurulum"
           set -euo pipefail
           mkdir -p "$(dirname "$GODOT_BIN")"
-          curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.8-beta4/Godot_v4.8-beta4_linux.x86_64.zip
+          curl -fsSL -o /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d "$(dirname "$GODOT_BIN")"
-          mv "$(dirname "$GODOT_BIN")"/Godot_v4.8-beta4_linux.x86_64 "$GODOT_BIN"
+          mv "$(dirname "$GODOT_BIN")"/Godot_v4.8-stable_linux.x86_64 "$GODOT_BIN"
           chmod +x "$GODOT_BIN"
           "$GODOT_BIN" --version
           echo "::endgroup::"

@@ -3,6 +3,8 @@
 extends SceneTree
 
 func _initialize() -> void:
+	# metin karşılaştırmaları Türkçe kaynak dile göre; makinenin diline bakılmaz
+	I18n.setup("tr")
 	var fails: Array = []
 	_camera(fails)
 	_hints(fails)
