@@ -6348,7 +6348,8 @@ func _shot(spec: String) -> void:
 		rootw.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 		rootw.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 		rootw.content_scale_size = Vector2i(720, 720)
-		rootw.size = Vector2i(1080, 2400)
+		# store: Google Play ekran görüntüsü sınırı (uzun kenar ≤ 2 × kısa kenar) → 1080×1920 (9:16)
+		rootw.size = Vector2i(1080, 1920) if spec.find("store") >= 0 else Vector2i(1080, 2400)
 		for _pf in 2:
 			await get_tree().process_frame
 	var parts := spec.split(":")
