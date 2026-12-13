@@ -65,6 +65,16 @@ jobs:
           key: godot-import-v1-${{ hashFiles('godot-program/**/*.import', 'godot-program/project.godot') }}
           restore-keys: godot-import-v1-
 
+      # Gradle eklenti ve bağımlılık önbelleği: AAB derlemesi her seferinde Maven'dan indirmez (geçici ağ hatalarına karşı)
+      - name: Gradle önbelleği
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_STATUS }}-v1
+          restore-keys: gradle-godot-
+
       - name: Godot + Android şablonlarını indir
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
