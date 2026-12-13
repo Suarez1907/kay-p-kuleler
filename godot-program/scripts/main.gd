@@ -6375,6 +6375,8 @@ func _shot(spec: String) -> void:
 		progress["unlocked_parts"] = ids
 		_open_assembly("assembly" if a[0] == "asm" else "showcase", n)
 		assembly.modulate.a = 1.0
+		# mağaza görüntüsü: yalnızca hata ayıklama derlemesinde görünen test düğmesi gizlenir
+		assembly.btn_test.visible = false
 		for f in 20:
 			await get_tree().process_frame
 		if a[0] == "asm":
@@ -6383,6 +6385,9 @@ func _shot(spec: String) -> void:
 			assembly.advance(float(a[2]))
 			assembly.set_process(false)
 		for f in 40:
+			await get_tree().process_frame
+		assembly.btn_test.visible = false
+		for f in 2:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png(parts[1])
 		get_tree().quit()
