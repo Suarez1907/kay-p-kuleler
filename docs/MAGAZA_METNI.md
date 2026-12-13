@@ -1,6 +1,6 @@
 # Mağaza metni (Google Play)
 
-Başka oyunların adı geçmez; ekran görüntüleri dikey (1080×2400), `store/screenshots/phone/` altında.
+Başka oyunların adı geçmez; ekran görüntüleri dikey (1080×1920, 9:16; Play uzun kenarın kısa kenarın 2 katını aşmasına izin vermez), `store/screenshots/phone/` altında.
 
 ## Türkçe
 
