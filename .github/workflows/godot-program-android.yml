@@ -116,8 +116,10 @@ jobs:
             echo "::add-mask::$KS_PASS"; echo "RELEASE_KEY_PASS=$KS_PASS" >> "$GITHUB_ENV"
             echo "Yükleme anahtarı Secrets'tan alındı."
           elif [ "$IS_RELEASE" = "true" ]; then
-            echo "::error::KK_UPLOAD_KEYSTORE_B64 / KK_UPLOAD_KEYSTORE_PASS tanımlı değil: sürüm gizli anahtar olmadan imzalanmaz (docs/IMZA.md)."
-            exit 1
+            # Gizli anahtar yoksa sürüm TASLAK olarak oluşturulur; dosyalar yayınlanmadan önce yükleme anahtarıyla
+            # tools/resign_release.sh ile yeniden imzalanır (docs/IMZA.md). Hata ayıklama imzalı dosya asla herkese açık olmaz.
+            echo "SIGN_PENDING=true" >> "$GITHUB_ENV"
+            echo "::warning::Gizli anahtar yok: sürüm taslak olarak oluşturulacak, tools/resign_release.sh ile imzalanıp yayınlanmalı."
           else
             echo "::warning::Gizli anahtar yok; bu PR derlemesi hata ayıklama anahtarıyla imzalanır (yayınlanmaz)."
           fi
@@ -196,6 +198,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ format('Kayıp Kuleler {0}', inputs.release_tag != '' && inputs.release_tag || format('v{0}', env.VER)) }}
           prerelease: ${{ startsWith(inputs.release_tag || '', 'g4-') }}
+          draft: ${{ env.SIGN_PENDING == 'true' }}
           files: |
             dist/KayipKuleler-${{ env.VER }}.apk
             dist/KayipKuleler-${{ env.VER }}.aab

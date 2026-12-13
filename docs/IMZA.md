@@ -15,7 +15,14 @@ New repository secret* ile üç değer eklenir:
 | `KK_UPLOAD_KEYSTORE_PASS` | anahtar deposu ve anahtar parolası (aynı) |
 | `KK_UPLOAD_KEY_ALIAS` | `kayipkuleler-upload` |
 
-* `main`'e push ya da `release_tag` ile yayın, bu değerler yoksa **kırmızı biter** (sürüm gizli anahtarsız imzalanmaz).
+* `main`'e push ya da `release_tag` ile yayın, bu değerler yoksa sürümü **taslak** olarak oluşturur (hata ayıklama
+  imzalı dosyalar herkese açık olmaz). Taslak, yükleme anahtarının bulunduğu makinede yeniden imzalanıp yayınlanır:
+  ```bash
+  KK_KEYSTORE=kayipkuleler-upload.jks KK_KS_PASS='…' BUILD_TOOLS=~/android-sdk/build-tools/35.0.1 \
+    tools/resign_release.sh v3.7.0
+  ```
+  Betik APK'yı 16 KB hizalar ve v2/v3 ile, AAB'yi jarsigner ile imzalar; sertifikayı ve Play uyumluluğunu denetleyip
+  eski dosyaları değiştirir ve sürümü yayınlar. Secrets eklendiğinde bu adım gerekmez, CI doğrudan imzalar.
 * PR derlemeleri değerler yoksa hata ayıklama anahtarıyla imzalanır ve yayınlanmaz.
 * Anahtar dosyasını ve parolayı depo dışında (parola yöneticisi + çevrimdışı yedek) sakla. Secrets'a yazılan değer
   GitHub'dan geri okunamaz.
