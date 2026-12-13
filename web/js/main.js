@@ -202,7 +202,7 @@ const crackTex = canvasTex((g, s) => {
   const lines = [[10, 20, 50, 60, 64, 110], [64, 60, 110, 40, 120, 10], [50, 60, 20, 100], [80, 50, 100, 100, 90, 125]];
   for (const l of lines) { g.beginPath(); g.moveTo(l[0], l[1]); for (let i = 2; i < l.length; i += 2) g.lineTo(l[i], l[i + 1]); g.stroke(); }
 });
-// Monument Valley tarzı kemerli pencere çıkartması
+// kemerli pencere çıkartması
 const archTex = canvasTex((g, s) => {
   g.clearRect(0, 0, s, s);
   const w = s * 0.56, x = (s - w) / 2, top = s * 0.16, bot = s * 0.92;
@@ -1418,7 +1418,7 @@ function showTitle() {
   buildLevel(5, { preview: true });
   cam.az = 20; cam.azCur = 20; cam.zoom = 0.85;
   const got = Object.values(progress.best).reduce((a, b) => a + b.stars, 0);
-  $('titleProgress').textContent = got ? `${rankFor(got, LEVELS.length * 3)} · ★ ${got} / ${LEVELS.length * 3} yıldız` : 'Mekorama ve Monument Valley\'den esinlenen bir programlama bulmacası';
+  $('titleProgress').textContent = got ? `${rankFor(got, LEVELS.length * 3)} · ★ ${got} / ${LEVELS.length * 3} yıldız` : 'Kayıp kulelerin zirvesine çıkan bir programlama bulmacası';
   show('screenTitle');
 }
 

@@ -24,7 +24,7 @@ jobs:
       - name: Tüm seviyeler doğrulanıyor mu? (program yorumlayıcısı + BFS çözücü)
         run: node build.mjs
       - name: Derlenmiş seviye dosyaları güncel mi?
-        run: git diff --exit-code -- ../web/js/levels.js ../godot/data/levels.json ../godot-program/data/levels.json ../SOLUTIONS.md
+        run: git diff --exit-code -- ../web/js/levels.js ../godot-program/data/levels.json ../SOLUTIONS.md
       - name: Tarayıcıda uçtan uca test (headless Chrome)
         run: |
           (cd ../web && python3 -m http.server 8765 >/dev/null 2>&1 &)
@@ -38,31 +38,6 @@ jobs:
           path: screenshots/
           if-no-files-found: ignore
 
-  godot-logic:
-    # Tessera VPS'in yerelde doğruladığı taslak PR'da atlanır; PR incelemeye hazır işaretlenince çalışır.
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft || !contains(github.event.pull_request.body, '<!-- tessera:local-verified -->') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      # The project directory is already named godot/, so the binary must not be
-      # installed as ./godot (mv would drop it inside that directory and ./godot
-      # would then fail with "Is a directory").
-      - name: Godot 4.3 indir
-        run: |
-          curl -sSL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
-          unzip -q /tmp/godot.zip -d /tmp
-          mv /tmp/Godot_v4.3-stable_linux.x86_64 /tmp/godot-bin
-          chmod +x /tmp/godot-bin
-      - name: GDScript motorunda tüm çözümler
-        run: |
-          /tmp/godot-bin --headless --path godot --import >/dev/null 2>&1 || true
-          timeout 600 /tmp/godot-bin --headless --path godot --script res://tests/run_solutions.gd
-      - name: Seviye doğrulaması (BFS ulaşılabilirlik + par)
-        run: timeout 600 /tmp/godot-bin --headless --path godot --script res://tests/run_level_validation.gd
-      - name: Tam sahne otomatik testi
-        run: timeout 180 /tmp/godot-bin --headless --path godot -- --autotest 2>&1 | grep -E "autotest|SCRIPT ERROR"; test "${PIPESTATUS[0]}" -eq 0
-        shell: bash
-
   # Tam proje içe aktarması (2K doku) saat sürebilir. Doğrulayıcı yalnızca mantık betiklerine
   # bakar; burada ince bir proje kurulur, 100 seviye çözülür ve par/bağlantı tutmazsa iş kırmızıya döner.
   circuit-campaign:
@@ -72,12 +47,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Godot 4.8 beta 4
+      - name: Godot 4.8 (kararlı)
         run: |
           mkdir -p "$HOME/godot48"
-          curl -fsSL -o /tmp/g.zip https://github.com/godotengine/godot-builds/releases/download/4.8-beta4/Godot_v4.8-beta4_linux.x86_64.zip
+          curl -fsSL -o /tmp/g.zip https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
           unzip -q /tmp/g.zip -d "$HOME/godot48"
-          mv "$HOME/godot48"/Godot_v4.8-beta4_linux.x86_64 "$HOME/godot48/godot"
+          mv "$HOME/godot48"/Godot_v4.8-stable_linux.x86_64 "$HOME/godot48/godot"
           chmod +x "$HOME/godot48/godot"
           "$HOME/godot48/godot" --version
       - name: 100 devre seviyesi çözülür, par ve röle bağları tutarlı

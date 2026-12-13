@@ -211,6 +211,7 @@ var _baked_sigs_loaded := false
 func _ready() -> void:
 	levels = LevelProgressionManager.levels()
 	_load_progress()
+	I18n.setup(String(progress.get("lang", "")))
 	UIKit.init_fonts()
 	audio = GameAudio.new()
 	add_child(audio)
@@ -286,16 +287,19 @@ func _ready() -> void:
 	audio.set_music(progress.get("music", true))
 	_apply_access()
 	if migrated:
-		_toast.call_deferred("Önceki sürümdeki ilerlemen taşındı")
+		_toast.call_deferred(I18n.t("Önceki sürümdeki ilerlemen taşındı"))
 
 
 # ---------- kayıt ----------
 func _load_progress() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		var d = JSON.parse_string(FileAccess.open(SAVE_PATH, FileAccess.READ).get_as_text())
-		if d is Dictionary:
-			for k in d:
-				progress[k] = d[k]
+	# okuma/yedekten kurtarma: scripts/game/save_io.gd
+	var r := SaveIO.load_with_backup(SAVE_PATH)
+	var d = r[0]
+	if r[1]:
+		_toast.call_deferred(I18n.t("Kayıt yedekten geri yüklendi"))
+	if d is Dictionary:
+		for k in d:
+			progress[k] = d[k]
 	progress["unlocked"] = int(progress.get("unlocked", 1))
 	# bilgisayar parçaları: eski kayıtlarda tamamlanmış her seviyenin parçası verilir
 	if not progress.has("unlocked_parts"):
@@ -319,10 +323,9 @@ func _load_progress() -> void:
 		progress["seen"] = {}
 		progress["campaign"] = 2
 
+## Güvenli kayıt (geçici dosya + .bak): scripts/game/save_io.gd
 func _save_progress() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(progress))
+	SaveIO.write_atomic(SAVE_PATH, JSON.stringify(progress))
 
 ## Ana sürüm eskiden bir WebView uygulamasıydı (aynı paket adı). Güncellemeden sonra eski ilerleme
 ## WebView'in localStorage'ında (LevelDB dosyaları) kalır; ilk açılışta oradan okunup birleştirilir.
@@ -331,97 +334,28 @@ func _migrate_webview() -> bool:
 		return false
 	progress["webview_checked"] = true
 	var dir := OS.get_user_data_dir().get_base_dir().path_join("app_webview/Default/Local Storage/leveldb")
-	var found := _scan_leveldb(dir)
+	var found := SaveIO.scan_leveldb(dir)
 	var ok := false
 	if found != "":
 		ok = _import_code("KK1:" + Marshalls.utf8_to_base64(found))
 	_save_progress()
 	return ok
 
-## LevelDB dosyalarında ilerleme JSON'unu arar (Latin-1 ya da UTF-16LE kodlu); en ileri olanı döndürür.
-static func _scan_leveldb(dir: String) -> String:
-	var d := DirAccess.open(dir)
-	if d == null:
-		return ""
-	var best := ""
-	var best_score := -1
-	for fn in d.get_files():
-		if not (fn.ends_with(".log") or fn.ends_with(".ldb")):
-			continue
-		var bytes := FileAccess.get_file_as_bytes(dir.path_join(fn))
-		for cand in _json_candidates(bytes):
-			var data = JSON.parse_string(cand)
-			if data is Dictionary and data.has("unlocked") and data.has("best"):
-				var score := int(data["unlocked"]) * 1000 + (data["best"] as Dictionary).size()
-				if score > best_score:
-					best_score = score
-					best = cand
-	return best
-
-static func _json_candidates(bytes: PackedByteArray) -> Array:
-	var out := []
-	var pats := [["{\"unlocked\":".to_ascii_buffer(), 1], ["{\"unlocked\":".to_utf16_buffer(), 2]]
-	for pat in pats:
-		var needle: PackedByteArray = pat[0]
-		var step: int = pat[1]
-		var i := 0
-		while true:
-			i = _find_bytes(bytes, needle, i)
-			if i < 0:
-				break
-			var depth := 0
-			var j := i
-			var chars := PackedByteArray()
-			while j < bytes.size():
-				var c := bytes[j]
-				chars.append(c)
-				if c == 0x7B:
-					depth += 1
-				elif c == 0x7D:
-					depth -= 1
-					if depth == 0:
-						break
-				j += step
-			if depth == 0:
-				out.append(chars.get_string_from_utf8())
-			i += needle.size()
-	return out
-
-static func _find_bytes(hay: PackedByteArray, needle: PackedByteArray, from: int) -> int:
-	var n := needle.size()
-	var first := needle[0]
-	var i := hay.find(first, from)
-	while i >= 0 and i + n <= hay.size():
-		if hay.slice(i, i + n) == needle:
-			return i
-		i = hay.find(first, i + 1)
-	return -1
+func _set_lang(code: String) -> void:
+	if code == I18n.lang:
+		return
+	progress["lang"] = code
+	_save_progress()
+	I18n.setup(code)
+	get_tree().reload_current_scene()
 
 func _export_code() -> String:
-	return "KK1:" + Marshalls.utf8_to_base64(JSON.stringify(progress))
+	return SaveIO.export_code(progress)
 
-## Web sürümüyle aynı KK1 kodu; mevcut ilerlemeyle birleştirir, hiçbir şey kaybolmaz.
+## KK1 yedek kodunu mevcut ilerlemeyle birleştirir (tür denetimi SaveIO.merge_code içinde).
 func _import_code(code: String) -> bool:
-	code = code.strip_edges().replace("\n", "").replace(" ", "")
-	if not code.begins_with("KK1:"):
+	if not SaveIO.merge_code(progress, code, levels.size()):
 		return false
-	var data = JSON.parse_string(Marshalls.base64_to_utf8(code.substr(4)))
-	if not (data is Dictionary) or not data.has("unlocked"):
-		return false
-	progress["unlocked"] = mini(levels.size(), maxi(int(progress["unlocked"]), int(data["unlocked"])))
-	var best: Dictionary = data.get("best", {})
-	for k in best:
-		var b = best[k]
-		var cur = progress["best"].get(k)
-		if b is Dictionary and b.has("blocks") and (cur == null or int(b["blocks"]) < int(cur["blocks"])):
-			progress["best"][k] = {"blocks": int(b["blocks"]), "stars": clampi(int(b.get("stars", 1)), 1, 3)}
-	var progs: Dictionary = data.get("progs", {})
-	for k in progs:
-		if not progress["progs"].has(k):
-			progress["progs"][k] = progs[k]
-	var seen: Dictionary = data.get("seen", {})
-	for k in seen:
-		progress["seen"][k] = 1
 	_save_progress()
 	return true
 
@@ -756,7 +690,7 @@ func _load_baked_level(i: int) -> Node3D:
 	if bs != null:
 		root.remove_child(bs)
 		bs.free()
-	print_verbose("fırınlanmış seviye: ", path)
+	print_verbose(I18n.t("fırınlanmış seviye: "), path)
 	return root
 
 func _own_for_pack(n: Node, owner_node: Node) -> void:
@@ -874,7 +808,23 @@ func _bakegen_level(i: int) -> String:
 	var path := BAKED_DIR + "level_%03d.tscn" % (i + 1)
 	var err := ResourceSaver.save(ps, path)
 	root.free()
+	if err == OK:
+		_bakegen_write_sig(i)
 	return path if err == OK else ""
+
+## data/baked_sigs.json: fırınlanmış sahnenin hangi seviye tanımına ait olduğu (oyun imzası tutmayanı yüklemez,
+## CI de tutmayan sahne kalırsa durur)
+func _bakegen_write_sig(i: int) -> void:
+	const SIG_PATH := "res://data/baked_sigs.json"
+	var d := {}
+	if FileAccess.file_exists(SIG_PATH):
+		var j = JSON.parse_string(FileAccess.get_file_as_string(SIG_PATH))
+		if j is Dictionary:
+			d = j
+	d[str(i + 1)] = _level_sig(i)
+	var f := FileAccess.open(SIG_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(d, "", true))
+	f.close()
 
 func _bakegen_assembly() -> String:
 	# atölye: Blender atölye sahnesi (masa, raflar, softbox'lar) + statik dolgu/vurgu ışıkları + LightmapGI (yüksek kalite)
@@ -1618,7 +1568,7 @@ func _build_readability_markers() -> void:
 			(host as Node3D).add_child(arrow)
 			objs["marks"].append({"t": "cap", "p": p, "n": arrow})
 		elif kind == "res":
-			var lab := _world_label("bekle %d" % maxi(1, int(c.get("delay", 1))), Color("#ffd36e"))
+			var lab := _world_label(I18n.t("bekle %d") % maxi(1, int(c.get("delay", 1))), Color("#ffd36e"))
 			(host as Node3D).add_child(lab)
 			objs["marks"].append({"t": "res", "p": p, "n": lab, "delay": maxi(1, int(c.get("delay", 1)))})
 		elif kind == "relay" and String(c.get("mode", "")) != "":
@@ -1688,7 +1638,7 @@ func _refresh_markers(sB: Dictionary) -> void:
 				lab.text = str(int(sB["wait"]))
 				lab.modulate = Color("#ffe08a")
 			else:
-				lab.text = "bekle %d" % int(o["delay"])
+				lab.text = I18n.t("bekle %d") % int(o["delay"])
 				lab.modulate = Color("#c9b48a")
 		elif kind == "cap":
 			var arrow: Node3D = o["n"]
@@ -1779,7 +1729,7 @@ func _gem_mesh() -> ArrayMesh:
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, s.surface_get_arrays(0))
 	return m
 
-## Kule duvarlarına Monument Valley tarzı kemerli pencereler
+## Kule duvarlarına kemerli pencereler
 func _add_window(p: Vector3i) -> void:
 	if not L.statics.has(p + Vector3i.UP):
 		return
@@ -2458,7 +2408,7 @@ func _spark(at: Vector3, col: Color) -> void:
 
 func _start_run(step := false) -> void:
 	if Program.block_count(prog) == 0:
-		_toast("Önce programa blok ekle")
+		_toast(I18n.t("Önce programa blok ekle"))
 		return
 	if mode == "ended":
 		_reset_to_setup()
@@ -2539,7 +2489,7 @@ func _nova_analyze(reason: String) -> void:
 	if instant:
 		nova_card.set_meta("last", a)
 		return
-	lbl_nova_title.text = String(a["title"]).to_upper()
+	lbl_nova_title.text = I18n.t(String(a["title"])).to_upper()
 	lbl_nova.text = a["text"]
 	var f = a["focus"]
 	if f != null and int(f["idx"]) < prog[f["row"]].size():
@@ -2583,7 +2533,7 @@ func _can_edit_world() -> bool:
 	if mode == "ended":
 		_reset_to_setup()
 	if mode == "running":
-		_toast("Program çalışıyor — dünyayı değiştirmek için duraklat")
+		_toast(I18n.t("Program çalışıyor — dünyayı değiştirmek için duraklat"))
 		return false
 	return true
 
@@ -2593,7 +2543,7 @@ func _world_op(op: Dictionary) -> bool:
 	if (anim != null or queue.size() > 0) and op["t"] != "view":
 		return false
 	if op["t"] == "rot" and L.rotators[int(op["i"])]["fixed"]:
-		_toast("Bu platform yalnızca çarkla döner — Robo'ya Kullan dedir")
+		_toast(I18n.t("Bu platform yalnızca çarkla döner — Robo'ya Kullan dedir"))
 		return false
 	var r := Program.world_op(L, state, op)
 	if not r["ok"]:
@@ -2608,7 +2558,7 @@ func _rotate_view(s: int) -> bool:
 	if preview:
 		return false
 	if mode == "running":
-		_toast("Program çalışırken bakış açısı kilitli — Mola ver")
+		_toast(I18n.t("Program çalışırken bakış açısı kilitli — Mola ver"))
 		return false
 	if _world_op({"t": "view", "s": s}):
 		_aim_camera_to_view(int(state["view"]))
@@ -2617,7 +2567,7 @@ func _rotate_view(s: int) -> bool:
 		_reject_view = -1
 		return true
 	if not L.phantoms.is_empty() and _can_edit_world():
-		_toast("Bu açıda bir hayalet blok Robo'nun ya da kutunun içinde belirirdi")
+		_toast(I18n.t("Bu açıda bir hayalet blok Robo'nun ya da kutunun içinde belirirdi"))
 		UIKit.shake(view_dots.get_meta("pill"))
 	return false
 
@@ -2679,7 +2629,7 @@ func _follow_logical_view() -> void:
 			_view_blocked = true
 			if _reject_view != nearest and not L.phantoms.is_empty():
 				_reject_view = nearest
-				_toast("Bu açıda bir hayalet blok Robo'nun ya da kutunun içinde belirirdi")
+				_toast(I18n.t("Bu açıda bir hayalet blok Robo'nun ya da kutunun içinde belirirdi"))
 				if view_dots != null:
 					UIKit.shake(view_dots.get_meta("pill"))
 			return
@@ -3114,7 +3064,7 @@ func _unlock_part(id: int) -> bool:
 
 func _update_pc_buttons() -> void:
 	var n := _parts().size()
-	var txt := "BİLGİSAYARIM (%d/%d)" % [n, PCPartLibrary.COUNT]
+	var txt := I18n.t("BİLGİSAYARIM (%d/%d)") % [n, PCPartLibrary.COUNT]
 	for b in [btn_pc_title, btn_pc_pause]:
 		if b != null:
 			UIKit.set_text(b, txt)
@@ -3202,7 +3152,7 @@ func _assembly_test() -> void:
 			nid = i
 			break
 	if nid == 0:
-		_toast("Bütün parçalar zaten takılı")
+		_toast(I18n.t("Bütün parçalar zaten takılı"))
 		return
 	_unlock_part(nid)
 	_save_progress()
@@ -3499,7 +3449,7 @@ func _cam_pointer(ev: InputEvent, play_click: bool) -> bool:
 			return true
 		if ev.pressed:
 			if play_click and mode == "running":
-				_toast("Program çalışırken bakış açısı kilitli — Mola ver")
+				_toast(I18n.t("Program çalışırken bakış açısı kilitli — Mola ver"))
 				return true
 			ptr = {"pos": ev.position, "moved": false}
 			orbit.release()
@@ -3633,11 +3583,11 @@ func _click(pos: Vector2) -> void:
 		"handle": _world_op({"t": "rot", "i": info["i"], "s": 1})
 		"rot":
 			if L.rotators[info["i"]]["fixed"]:
-				_toast("Bu platform yalnızca çarkla döner")
+				_toast(I18n.t("Bu platform yalnızca çarkla döner"))
 			else:
 				_world_op({"t": "rot", "i": info["i"], "s": 1})
 		"sarrow": _world_op({"t": "slide", "i": info["i"], "s": info["s"]})
-		"slide": _toast("Kaydırmak için ok konilerine dokun")
+		"slide": _toast(I18n.t("Kaydırmak için ok konilerine dokun"))
 
 
 # =====================================================================
@@ -3835,7 +3785,7 @@ func _build_panel() -> void:
 	sel_bar = HBoxContainer.new()
 	sel_bar.add_theme_constant_override("separation", 6)
 	sel_bar.add_child(UIKit.round_button("back", func(): _move_sel(-1), 44))
-	btn_cond = UIKit.button("Her zaman", Color.WHITE, _cycle_cond, 17, "", UIKit.INK, 44)
+	btn_cond = UIKit.button(I18n.t("Her zaman"), Color.WHITE, _cycle_cond, 17, "", UIKit.INK, 44)
 	btn_cond.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_cond.clip_text = true
 	btn_cond.custom_minimum_size = Vector2(80, 44)
@@ -3845,7 +3795,7 @@ func _build_panel() -> void:
 	cl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIKit.set_text(btn_cond, "Her zaman")
+	UIKit.set_text(btn_cond, I18n.t("Her zaman"))
 	sel_bar.add_child(btn_cond)
 	var fwd := UIKit.round_button("back", func(): _move_sel(1), 44)
 	var fic: Control = fwd.get_meta("icon")
@@ -3854,7 +3804,7 @@ func _build_panel() -> void:
 	sel_bar.add_child(fwd)
 	btn_rep = UIKit.button("×1", Color.WHITE, _cycle_rep, 17, "", UIKit.INK, 44)
 	btn_rep.custom_minimum_size = Vector2(52, 44)
-	btn_rep.tooltip_text = "Sayaçlı tekrar"
+	btn_rep.tooltip_text = I18n.t("Sayaçlı tekrar")
 	sel_bar.add_child(btn_rep)
 	sel_bar.add_child(UIKit.round_button("trash", _delete_sel, 44, UIKit.CORAL))
 	sel_bar.visible = false
@@ -3878,27 +3828,27 @@ func _build_panel() -> void:
 	pv.add_child(run_row)
 	tool_row = run_row
 	btn_menu = UIKit.round_button("menu", _open_pause, 46)
-	btn_menu.tooltip_text = "Menü"
+	btn_menu.tooltip_text = I18n.t("Menü")
 	run_row.add_child(btn_menu)
 	btn_hint = UIKit.round_button("bulb", _toggle_hint, 46, Color.WHITE, BP.ACCENT_AMBER)
-	btn_hint.tooltip_text = "İpucu"
+	btn_hint.tooltip_text = I18n.t("İpucu")
 	run_row.add_child(btn_hint)
 	btn_stop = UIKit.round_button("reset", _reset_to_setup, 46)
-	btn_stop.tooltip_text = "Sıfırla"
+	btn_stop.tooltip_text = I18n.t("Sıfırla")
 	run_row.add_child(btn_stop)
 	# geri al (uzun bas: hepsini temizle) — çalışırken yerini "adım" alır
 	btn_clear = UIKit.round_button("undo", _undo, 46)
-	btn_clear.tooltip_text = "Geri al (uzun bas: hepsini temizle)"
+	btn_clear.tooltip_text = I18n.t("Geri al (uzun bas: hepsini temizle)")
 	btn_clear.button_down.connect(func():
 		_undo_hold = time
 		get_tree().create_timer(0.65).timeout.connect(func():
 			if _undo_hold > 0.0 and time - _undo_hold >= 0.6 and btn_clear.button_pressed:
 				_undo_hold = -1.0
 				_clear_prog()
-				_toast("Program temizlendi")))
+				_toast(I18n.t("Program temizlendi"))))
 	run_row.add_child(btn_clear)
 	btn_step = UIKit.round_button("step", _step_btn, 46)
-	btn_step.tooltip_text = "Adım adım"
+	btn_step.tooltip_text = I18n.t("Adım adım")
 	btn_step.visible = false
 	run_row.add_child(btn_step)
 	btn_run = _make_run_button()
@@ -3926,7 +3876,7 @@ func _make_run_button() -> Button:
 	ic.custom_minimum_size = Vector2(20, 20)
 	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(ic)
-	var lb := UIKit.label("ÇALIŞTIR", 19, BP.ACCENT_CYAN_DARK, UIKit.font_black)
+	var lb := UIKit.label(I18n.t("ÇALIŞTIR"), 19, BP.ACCENT_CYAN_DARK, UIKit.font_black)
 	hb.add_child(lb)
 	b.add_child(hb)
 	b.set_meta("icon", ic)
@@ -3940,7 +3890,7 @@ func _ui_mode_changed(m: String, quiet: bool) -> void:
 	var lb: Label = btn_run.get_meta("label")
 	ic.kind = "pause" if m == "running" else "play"
 	ic.queue_redraw()
-	lb.text = {"running": "DURAKLAT", "paused": "DEVAM"}.get(m, "ÇALIŞTIR")
+	lb.text = {"running": I18n.t("DURAKLAT"), "paused": I18n.t("DEVAM")}.get(m, I18n.t("ÇALIŞTIR"))
 	var v := BP.Variant.AMBER if m == "running" else BP.Variant.PRIMARY
 	BP.style_button(btn_run, v, BP.R_STD)
 	ic.color = BP.variant_font(v)
@@ -3950,15 +3900,15 @@ func _ui_mode_changed(m: String, quiet: bool) -> void:
 		var col := BP.ACCENT_AMBER if m == "paused" else BP.DANGER_CORAL
 		(status_pill.get_theme_stylebox("panel") as StyleBoxFlat).border_color = col
 		if m == "paused":
-			lbl_status.text = "Adım adım: sonraki komut için ⏭, devam için ▶" if quiet else "Mola — platformları çevir, kamerayı döndür, sonra Devam"
+			lbl_status.text = I18n.t("Adım adım: sonraki komut için ⏭, devam için ▶") if quiet else I18n.t("Mola — platformları çevir, kamerayı döndür, sonra Devam")
 		else:
 			lbl_status.text = {
-				"end": "Program bitti ama Robo kristale ulaşmadı",
-				"dead": "Robo düştü! Programı düzenle ve tekrar dene",
-				"limit": "Robo yoruldu: %d komut sınırı aşıldı" % Program.MAX_STEPS,
-				"depth": "Çok fazla iç içe fonksiyon çağrısı",
-				"loop": "Program boş bir döngüde dönüp duruyor",
-			}.get(end_reason, "Program durdu")
+				"end": I18n.t("Program bitti ama Robo kristale ulaşmadı"),
+				"dead": I18n.t("Robo düştü! Programı düzenle ve tekrar dene"),
+				"limit": I18n.t("Robo yoruldu: %d komut sınırı aşıldı") % Program.MAX_STEPS,
+				"depth": I18n.t("Çok fazla iç içe fonksiyon çağrısı"),
+				"loop": I18n.t("Program boş bir döngüde dönüp duruyor"),
+			}.get(end_reason, I18n.t("Program durdu"))
 		if not status_pill.visible and not instant:
 			status_pill.visible = true
 			_layout()
@@ -4043,11 +3993,11 @@ func _build_screens() -> void:
 	t.set_meta("vbox", tv)
 	var logo := VBoxContainer.new()
 	logo.add_theme_constant_override("separation", -6)
-	var k1 := BP.tag("SYS // KAYIP", 16, Color(BP.ACCENT_CYAN, 0.8))
+	var k1 := BP.tag(I18n.t("SYS // KAYIP"), 16, Color(BP.ACCENT_CYAN, 0.8))
 	k1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	logo.add_child(k1)
-	logo.add_child(_logo_label("KULELER", 72))
-	var sub := BP.tag("ROBO'YU PROGRAMLA // BİLGİSAYARI TOPLA", 14)
+	logo.add_child(_logo_label(I18n.t("KULELER"), 72))
+	var sub := BP.tag(I18n.t("ROBO'YU PROGRAMLA // BİLGİSAYARI TOPLA"), 14)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	logo.add_child(sub)
 	title_logo = logo
@@ -4063,14 +4013,14 @@ func _build_screens() -> void:
 	colc.add_child(col)
 	colc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv.add_child(colc)
-	var play := _bp_button("OYNA", BP.Variant.PRIMARY, _play, "play", 64, 26)
+	var play := _bp_button(I18n.t("OYNA"), BP.Variant.PRIMARY, _play, "play", 64, 26)
 	title_play = play
 	col.add_child(play)
 	# dar ekranda iki düğme alt alta iner (akış kabı), genişte yan yana
 	var r1 := HFlowContainer.new()
 	r1.add_theme_constant_override("h_separation", 10)
 	r1.add_theme_constant_override("v_separation", 10)
-	var b_lv := _bp_button("SEVİYELER", BP.Variant.DEFAULT, _open_levels, "grid", 52)
+	var b_lv := _bp_button(I18n.t("SEVİYELER"), BP.Variant.DEFAULT, _open_levels, "grid", 52)
 	btn_pc_title = _pc_button(52)
 	for b in [b_lv, btn_pc_title]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4078,11 +4028,11 @@ func _build_screens() -> void:
 	col.add_child(r1)
 	var r2 := HBoxContainer.new()
 	r2.add_theme_constant_override("separation", 10)
-	var b_daily := _bp_button("GÜNLÜK", BP.Variant.CYAN_OUTLINE, _open_daily, "sparkle", 48, 16)
-	var b_ws := _bp_button("ATÖLYE", BP.Variant.DEFAULT, _open_workshop, "grid", 48, 16)
+	var b_daily := _bp_button(I18n.t("GÜNLÜK"), BP.Variant.CYAN_OUTLINE, _open_daily, "sparkle", 48, 16)
+	var b_ws := _bp_button(I18n.t("ATÖLYE"), BP.Variant.DEFAULT, _open_workshop, "grid", 48, 16)
 	var b_ach := _bp_button("", BP.Variant.DEFAULT, _open_achievements, "star", 48, 16)
 	b_ach.custom_minimum_size.x = 56
-	b_ach.tooltip_text = "Başarımlar"
+	b_ach.tooltip_text = I18n.t("Başarımlar")
 	(b_ach.get_meta("icon") as UIKit.Icon).color = BP.ACCENT_AMBER
 	for b in [b_daily, b_ws]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4090,7 +4040,7 @@ func _build_screens() -> void:
 		r2.add_child(b)
 	col.add_child(r2)
 	t.set_meta("daily_btn", b_daily)
-	col.add_child(_bp_button("AYARLAR", BP.Variant.GHOST, _open_settings, "gear", 46, 16))
+	col.add_child(_bp_button(I18n.t("AYARLAR"), BP.Variant.GHOST, _open_settings, "gear", 46, 16))
 	var bottom_pad := Control.new()
 	bottom_pad.custom_minimum_size = Vector2(0, 14)
 	bottom_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4130,8 +4080,8 @@ func _build_screens() -> void:
 	lhead.add_child(UIKit.round_button("back", _show_title, 48))
 	var lht := VBoxContainer.new()
 	lht.add_theme_constant_override("separation", -4)
-	lht.add_child(BP.tag("NAV // SEVİYE SEÇİMİ", 12))
-	lht.add_child(UIKit.label("KULELER", 30, BP.TEXT_PRIMARY, UIKit.font_black))
+	lht.add_child(BP.tag(I18n.t("NAV // SEVİYE SEÇİMİ"), 12))
+	lht.add_child(UIKit.label(I18n.t("KULELER"), 30, BP.TEXT_PRIMARY, UIKit.font_black))
 	lht.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lhead.add_child(lht)
 	var lstar := HBoxContainer.new()
@@ -4226,10 +4176,10 @@ func _build_screens() -> void:
 	wv.alignment = BoxContainer.ALIGNMENT_CENTER
 	wv.add_theme_constant_override("separation", 12)
 	win_card.add_child(wv)
-	var wtag := BP.tag("SYS // GÖREV TAMAMLANDI", 12)
+	var wtag := BP.tag(I18n.t("SYS // GÖREV TAMAMLANDI"), 12)
 	wtag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	wv.add_child(wtag)
-	lbl_win_title = _logo_label("HARİKA!", 40)
+	lbl_win_title = _logo_label(I18n.t("HARİKA!"), 40)
 	wv.add_child(lbl_win_title)
 	var sr := HBoxContainer.new()
 	sr.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -4259,16 +4209,16 @@ func _build_screens() -> void:
 	wr.alignment = BoxContainer.ALIGNMENT_CENTER
 	wr.add_theme_constant_override("separation", 8)
 	var b_retry := UIKit.round_button("reset", _retry, 52)
-	b_retry.tooltip_text = "Tekrar dene"
+	b_retry.tooltip_text = I18n.t("Tekrar dene")
 	wr.add_child(b_retry)
 	var b_replay := UIKit.round_button("play", _replay_solution, 52)
-	b_replay.tooltip_text = "Çözümü tekrar izle"
+	b_replay.tooltip_text = I18n.t("Çözümü tekrar izle")
 	wr.add_child(b_replay)
 	var b_share := UIKit.round_button("save", _share_solution, 52)
-	b_share.tooltip_text = "Paylaş"
+	b_share.tooltip_text = I18n.t("Paylaş")
 	wr.add_child(b_share)
 	wr.add_child(UIKit.round_button("grid", _open_levels, 52))
-	btn_next = _bp_button("SONRAKİ", BP.Variant.PRIMARY, _win_next, "play", 52)
+	btn_next = _bp_button(I18n.t("SONRAKİ"), BP.Variant.PRIMARY, _win_next, "play", 52)
 	btn_next.custom_minimum_size.x = 150
 	wr.add_child(btn_next)
 	wv.add_child(wr)
@@ -4282,18 +4232,18 @@ func _build_screens() -> void:
 	var pvb := VBoxContainer.new()
 	pvb.add_theme_constant_override("separation", 10)
 	pcard.add_child(pvb)
-	_modal_head(pvb, "DURAKLATILDI", "SYS // PAUSED")
-	pvb.add_child(_bp_button("DEVAM ET", BP.Variant.PRIMARY, func(): _show(""), "play", 56, 20))
-	pvb.add_child(_bp_button("DÜNYAYI BAŞA AL", BP.Variant.DEFAULT, func():
+	_modal_head(pvb, I18n.t("DURAKLATILDI"), "SYS // PAUSED")
+	pvb.add_child(_bp_button(I18n.t("DEVAM ET"), BP.Variant.PRIMARY, func(): _show(""), "play", 56, 20))
+	pvb.add_child(_bp_button(I18n.t("DÜNYAYI BAŞA AL"), BP.Variant.DEFAULT, func():
 		_reset_world()
 		audio.play("mech")
 		_show(""), "reset", 50))
-	pvb.add_child(_bp_button("SEVİYELER", BP.Variant.DEFAULT, _open_levels, "grid", 50))
+	pvb.add_child(_bp_button(I18n.t("SEVİYELER"), BP.Variant.DEFAULT, _open_levels, "grid", 50))
 	btn_pc_pause = _pc_button(50)
 	pvb.add_child(btn_pc_pause)
-	pvb.add_child(_bp_button("FOTOĞRAF MODU", BP.Variant.CYAN_OUTLINE, _photo_enter, "sparkle", 50))
-	pvb.add_child(_bp_button("AYARLAR", BP.Variant.DEFAULT, _open_settings, "gear", 50))
-	pvb.add_child(_bp_button("ANA MENÜ", BP.Variant.DANGER, _show_title, "home", 50))
+	pvb.add_child(_bp_button(I18n.t("FOTOĞRAF MODU"), BP.Variant.CYAN_OUTLINE, _photo_enter, "sparkle", 50))
+	pvb.add_child(_bp_button(I18n.t("AYARLAR"), BP.Variant.DEFAULT, _open_settings, "gear", 50))
+	pvb.add_child(_bp_button(I18n.t("ANA MENÜ"), BP.Variant.DANGER, _show_title, "home", 50))
 	_center_box(pz, pcard)
 
 	# --- fotoğraf modu: arayüzsüz sahne, serbest kamera, filtre, alan derinliği, kare kaydetme ---
@@ -4313,7 +4263,7 @@ func _build_screens() -> void:
 	var pcol := VBoxContainer.new()
 	pcol.add_theme_constant_override("separation", 6)
 	pbar.add_child(pcol)
-	var ptag := BP.tag("FOTOĞRAF MODU // sürükle: döndür · dikey: açı · tekerlek/çimdik: yakınlaş", 11, Color(BP.ACCENT_CYAN, 0.85))
+	var ptag := BP.tag(I18n.t("FOTOĞRAF MODU // sürükle: döndür · dikey: açı · tekerlek/çimdik: yakınlaş"), 11, Color(BP.ACCENT_CYAN, 0.85))
 	ptag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pcol.add_child(ptag)
 	var prow := HFlowContainer.new()
@@ -4332,13 +4282,16 @@ func _build_screens() -> void:
 		b.pressed.connect(cb)
 		prow.add_child(b)
 		return b
-	ph.set_meta("filter", pmk.call("FİLTRE: NORMAL", _photo_filter, 170))
-	ph.set_meta("dof", pmk.call("DOF: KAPALI", _photo_dof, 120))
+	ph.set_meta("filter", pmk.call(I18n.t("FİLTRE: NORMAL"), _photo_filter, 170))
+	ph.set_meta("dof", pmk.call(I18n.t("DOF: KAPALI"), _photo_dof, 120))
 	pmk.call("−", func(): cam_zoom = clampf(cam_zoom / 1.2, 0.4, 4.0), 46)
 	pmk.call("+", func(): cam_zoom = clampf(cam_zoom * 1.2, 0.4, 4.0), 46)
 	pmk.call("ROBO", _photo_focus_robot, 80)
-	pmk.call("● ÇEK", _photo_capture, 100, BP.Variant.PRIMARY)
-	pmk.call("ÇIK", _photo_exit, 70, BP.Variant.DANGER)
+	pmk.call(I18n.t("● ÇEK"), _photo_capture, 100, BP.Variant.PRIMARY)
+	var pop: Button = pmk.call(I18n.t("AÇ"), func(): if _photo_last != "": OS.shell_open(_photo_last), 70)
+	pop.visible = false
+	ph.set_meta("open", pop)
+	pmk.call(I18n.t("ÇIK"), _photo_exit, 70, BP.Variant.DANGER)
 	ph.set_meta("bar", pbar)
 
 	# --- ayarlar ---
@@ -4355,7 +4308,7 @@ func _build_screens() -> void:
 	svb.add_theme_constant_override("separation", 12)
 	svb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sscroll.add_child(svb)
-	_modal_head(svb, "AYARLAR", "SYS // CONFIG")
+	_modal_head(svb, I18n.t("AYARLAR"), "SYS // CONFIG")
 	# ses / müzik: yan yana kare pahlı geçişler
 	var tg := HBoxContainer.new()
 	tg.add_theme_constant_override("separation", 10)
@@ -4366,12 +4319,30 @@ func _build_screens() -> void:
 	var tgl := VBoxContainer.new()
 	tgl.add_theme_constant_override("separation", 0)
 	tgl.alignment = BoxContainer.ALIGNMENT_CENTER
-	tgl.add_child(BP.tag("SES // MÜZİK", 12))
-	tgl.add_child(UIKit.label("ASMR efektler ve faz müziği", 15, BP.TEXT_MUTED))
+	tgl.add_child(BP.tag(I18n.t("SES // MÜZİK"), 12))
+	tgl.add_child(UIKit.label(I18n.t("ASMR efektler ve faz müziği"), 15, BP.TEXT_MUTED))
 	tg.add_child(tgl)
 	svb.add_child(tg)
+	# dil: Türkçe / English (seçim kaydedilir, sahne yeni dille yeniden kurulur)
+	svb.add_child(BP.tag("DİL // LANGUAGE", 12))
+	var lseg := HBoxContainer.new()
+	lseg.add_theme_constant_override("separation", 6)
+	for code in I18n.LANGS:
+		var lb := Button.new()
+		lb.text = I18n.NAMES[code]
+		lb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		lb.focus_mode = Control.FOCUS_NONE
+		lb.custom_minimum_size = Vector2(0, 48)
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lb.add_theme_font_override("font", UIKit.font_black)
+		lb.add_theme_font_size_override("font_size", 15)
+		BP.style_button(lb, BP.Variant.PRIMARY if code == I18n.lang else BP.Variant.DEFAULT, BP.R_SMALL)
+		var cc: String = code
+		lb.pressed.connect(func(): _set_lang(cc))
+		lseg.add_child(lb)
+	svb.add_child(lseg)
 	# grafik: 3 parçalı seçici
-	svb.add_child(BP.tag("GRAFİK", 12))
+	svb.add_child(BP.tag(I18n.t("GRAFİK"), 12))
 	btn_gfx = Button.new()   # eski API: metin taşıyıcı (görünmez); seçim segmentlerde
 	btn_gfx.visible = false
 	var gl := Label.new()
@@ -4383,7 +4354,7 @@ func _build_screens() -> void:
 	var segs := []
 	for i in 3:
 		var sb := Button.new()
-		sb.text = ["DÜŞÜK", "ORTA", "YÜKSEK"][i]
+		sb.text = [I18n.t("DÜŞÜK"), I18n.t("ORTA"), I18n.t("YÜKSEK")][i]
 		sb.focus_mode = Control.FOCUS_NONE
 		sb.custom_minimum_size = Vector2(0, 44)
 		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4396,12 +4367,12 @@ func _build_screens() -> void:
 	svb.add_child(seg)
 	st_o.set_meta("gfx_segs", segs)
 	# tema: oyun içinden buraya taşındı
-	svb.add_child(BP.tag("TEMA", 12))
+	svb.add_child(BP.tag(I18n.t("TEMA"), 12))
 	_build_theme_bar()
 	svb.add_child(theme_bar)
 	# titreşim: gerçek anahtar
 	var vib_row := HBoxContainer.new()
-	var vib_l := UIKit.label("Titreşim", 18, BP.TEXT_PRIMARY, UIKit.font_bold)
+	var vib_l := UIKit.label(I18n.t("Titreşim"), 18, BP.TEXT_PRIMARY, UIKit.font_bold)
 	vib_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vib_row.add_child(vib_l)
 	var vib := CheckButton.new()
@@ -4422,7 +4393,7 @@ func _build_screens() -> void:
 	svb.add_child(btn_vib)
 	# performans göstergesi (yayın sürümünde de): FPS, GPU/CPU çizim süresi, çizim çağrısı, üçgen
 	var pf_row := HBoxContainer.new()
-	var pf_l := UIKit.label("Performans göstergesi", 18, BP.TEXT_PRIMARY, UIKit.font_bold)
+	var pf_l := UIKit.label(I18n.t("Performans göstergesi"), 18, BP.TEXT_PRIMARY, UIKit.font_bold)
 	pf_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pf_row.add_child(pf_l)
 	var pf := CheckButton.new()
@@ -4436,7 +4407,7 @@ func _build_screens() -> void:
 	svb.add_child(pf_row)
 	# kare hızı: varsayılan 60 (bulmaca için akıcı, telefon serin kalır); 120 Hz ekranlarda isteğe bağlı 120
 	var hz_row := HBoxContainer.new()
-	var hz_l := UIKit.label("120 FPS (daha akıcı, telefon daha çok ısınır)", 16, BP.TEXT_PRIMARY, UIKit.font_bold)
+	var hz_l := UIKit.label(I18n.t("120 FPS (daha akıcı, telefon daha çok ısınır)"), 16, BP.TEXT_PRIMARY, UIKit.font_bold)
 	hz_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hz_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hz_row.add_child(hz_l)
@@ -4453,8 +4424,8 @@ func _build_screens() -> void:
 	hz_row.add_child(hz_cb)
 	svb.add_child(hz_row)
 	# erişilebilirlik
-	svb.add_child(BP.tag("ERİŞİLEBİLİRLİK", 12))
-	for opt in [["cb", "Renk körü modu"], ["big", "Büyük yazı"], ["tts", "Komutları sesli oku"]]:
+	svb.add_child(BP.tag(I18n.t("ERİŞİLEBİLİRLİK"), 12))
+	for opt in [["cb", I18n.t("Renk körü modu")], ["big", I18n.t("Büyük yazı")], ["tts", I18n.t("Komutları sesli oku")]]:
 		var row := HBoxContainer.new()
 		var ol := UIKit.label(opt[1], 17, BP.TEXT_PRIMARY, UIKit.font_bold)
 		ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4468,9 +4439,9 @@ func _build_screens() -> void:
 		row.add_child(cb)
 		svb.add_child(row)
 		st_o.set_meta("acc_" + key, cb)
-	svb.add_child(_bp_button("İLERLEME YEDEĞİ", BP.Variant.DEFAULT, _open_backup, "save", 48))
-	svb.add_child(_bp_button("BAŞARIMLAR", BP.Variant.DEFAULT, _open_achievements, "star", 48))
-	svb.add_child(_bp_button("AÇILIŞ FİLMİNİ İZLE", BP.Variant.DEFAULT, func():
+	svb.add_child(_bp_button(I18n.t("İLERLEME YEDEĞİ"), BP.Variant.DEFAULT, _open_backup, "save", 48))
+	svb.add_child(_bp_button(I18n.t("BAŞARIMLAR"), BP.Variant.DEFAULT, _open_achievements, "star", 48))
+	svb.add_child(_bp_button(I18n.t("AÇILIŞ FİLMİNİ İZLE"), BP.Variant.DEFAULT, func():
 		_show_title()
 		_play_intro_film(), "play", 48))
 	# geliştirici / test: yalnızca debug derlemesinde
@@ -4480,7 +4451,7 @@ func _build_screens() -> void:
 	var dvb := VBoxContainer.new()
 	dvb.add_theme_constant_override("separation", 8)
 	dev_p.add_child(dvb)
-	dvb.add_child(BP.tag("GELİŞTİRİCİ // TEST", 12, BP.ACCENT_AMBER))
+	dvb.add_child(BP.tag(I18n.t("GELİŞTİRİCİ // TEST"), 12, BP.ACCENT_AMBER))
 	var dev := HBoxContainer.new()
 	dev.add_theme_constant_override("separation", 8)
 	dev_jump = SpinBox.new()
@@ -4489,20 +4460,20 @@ func _build_screens() -> void:
 	dev_jump.value = 1
 	dev_jump.custom_minimum_size = Vector2(100, 44)
 	dev.add_child(dev_jump)
-	var dj := _bp_button("SEVİYEYE ATLA", BP.Variant.AMBER, func(): _dev_jump(int(dev_jump.value)), "play", 44, 15)
+	var dj := _bp_button(I18n.t("SEVİYEYE ATLA"), BP.Variant.AMBER, func(): _dev_jump(int(dev_jump.value)), "play", 44, 15)
 	dj.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dev.add_child(dj)
 	dvb.add_child(dev)
-	dvb.add_child(_bp_button("FİNALİ TEST ET (100/100)", BP.Variant.AMBER, _final_test, "sparkle", 44, 15))
-	_dev_row(dvb, [["FPS GÖSTERGESİ", _toggle_perf_label, true], ["DİNAMİK ÇÖZÜNÜRLÜK", func():
+	dvb.add_child(_bp_button(I18n.t("FİNALİ TEST ET (100/100)"), BP.Variant.AMBER, _final_test, "sparkle", 44, 15))
+	_dev_row(dvb, [[I18n.t("FPS GÖSTERGESİ"), _toggle_perf_label, true], [I18n.t("DİNAMİK ÇÖZÜNÜRLÜK"), func():
 		perf.enabled = not perf.enabled
-		_toast("Dinamik çözünürlük " + ("açık" if perf.enabled else "kapalı"))]])
+		_toast(I18n.t("Dinamik çözünürlük ") + (I18n.t("açık") if perf.enabled else I18n.t("kapalı")))]])
 	_build_asmr_test(dvb)
 	_build_cinematic_test(dvb)
 	dev_p.visible = OS.is_debug_build()
 	svb.add_child(dev_p)
 	st_o.set_meta("dev", dev_p)
-	svb.add_child(_bp_button("KAPAT", BP.Variant.DANGER, _close_settings, "close", 50))
+	svb.add_child(_bp_button(I18n.t("KAPAT"), BP.Variant.DANGER, _close_settings, "close", 50))
 	_center_box(st_o, scard)
 	st_o.set_meta("card", scard)
 
@@ -4514,7 +4485,7 @@ func _build_screens() -> void:
 	var ivb := VBoxContainer.new()
 	ivb.add_theme_constant_override("separation", 12)
 	icard.add_child(ivb)
-	var badge := UIKit.pill(BP.tag("YENİ // KAVRAM", 12, BP.ACCENT_AMBER), BP.ACCENT_AMBER, 8)
+	var badge := UIKit.pill(BP.tag(I18n.t("YENİ // KAVRAM"), 12, BP.ACCENT_AMBER), BP.ACCENT_AMBER, 8)
 	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	ivb.add_child(badge)
 	intro_badge = badge
@@ -4525,7 +4496,7 @@ func _build_screens() -> void:
 	ncol.alignment = BoxContainer.ALIGNMENT_CENTER
 	ncol.add_theme_constant_override("separation", -2)
 	ncol.add_child(UIKit.label("NOVA", 20, BP.ACCENT_CYAN, UIKit.font_black))
-	ncol.add_child(BP.tag("AI // ÖĞRETMEN", 12))
+	ncol.add_child(BP.tag(I18n.t("AI // ÖĞRETMEN"), 12))
 	nrow.add_child(ncol)
 	nrow.visible = false
 	ivb.add_child(nrow)
@@ -4542,7 +4513,7 @@ func _build_screens() -> void:
 	lbl_intro_text.add_theme_color_override("default_color", BP.TEXT_PRIMARY)
 	lbl_intro_text.add_theme_constant_override("line_separation", 4)
 	ivb.add_child(lbl_intro_text)
-	ivb.add_child(_bp_button("ANLADIM", BP.Variant.PRIMARY, func():
+	ivb.add_child(_bp_button(I18n.t("ANLADIM"), BP.Variant.PRIMARY, func():
 		if level_idx < LEVEL_CUSTOM:
 			progress["seen"][str(level_idx)] = 1
 			_save_progress()
@@ -4557,8 +4528,8 @@ func _build_screens() -> void:
 	var bvb := VBoxContainer.new()
 	bvb.add_theme_constant_override("separation", 12)
 	bcard.add_child(bvb)
-	_modal_head(bvb, "İLERLEME YEDEĞİ", "SYS // BACKUP")
-	var bl := UIKit.label("Bu kod tüm ilerlemeni içerir. Başka bir cihazda ya da yeniden kurulumdan sonra buraya yapıştırıp Geri yükle'ye bas. Dosyaya kaydet: kodu cihazın belgeler klasörüne de yazar.", 15, BP.TEXT_LABEL)
+	_modal_head(bvb, I18n.t("İLERLEME YEDEĞİ"), "SYS // BACKUP")
+	var bl := UIKit.label(I18n.t("Bu kod tüm ilerlemeni içerir. Başka bir cihazda ya da yeniden kurulumdan sonra buraya yapıştırıp Geri yükle'ye bas. Dosyaya kaydet: kodu cihazın belgeler klasörüne de yazar."), 15, BP.TEXT_LABEL)
 	bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bl.custom_minimum_size = Vector2(490, 0)
 	bvb.add_child(bl)
@@ -4568,18 +4539,18 @@ func _build_screens() -> void:
 	bvb.add_child(backup_edit)
 	var br := HBoxContainer.new()
 	br.add_theme_constant_override("separation", 8)
-	var b1 := _bp_button("KOPYALA", BP.Variant.DEFAULT, func():
+	var b1 := _bp_button(I18n.t("KOPYALA"), BP.Variant.DEFAULT, func():
 		DisplayServer.clipboard_set(_export_code())
-		_toast("Yedek kodu kopyalandı"), "", 46, 15)
-	var b4 := _bp_button("DOSYAYA", BP.Variant.DEFAULT, _backup_to_file, "", 46, 15)
-	var b2 := _bp_button("GERİ YÜKLE", BP.Variant.PRIMARY, func():
+		_toast(I18n.t("Yedek kodu kopyalandı")), "", 46, 15)
+	var b4 := _bp_button(I18n.t("DOSYAYA"), BP.Variant.DEFAULT, _backup_to_file, "", 46, 15)
+	var b2 := _bp_button(I18n.t("GERİ YÜKLE"), BP.Variant.PRIMARY, func():
 		if _import_code(backup_edit.text):
-			_toast("İlerleme geri yüklendi")
+			_toast(I18n.t("İlerleme geri yüklendi"))
 			_open_levels()
 		else:
-			_toast("Geçersiz yedek kodu")
+			_toast(I18n.t("Geçersiz yedek kodu"))
 			UIKit.shake(bcard), "", 46, 15)
-	var b3 := _bp_button("KAPAT", BP.Variant.DANGER, func(): _show(screens.get("_back", "settings")), "", 46, 15)
+	var b3 := _bp_button(I18n.t("KAPAT"), BP.Variant.DANGER, func(): _show(screens.get("_back", "settings")), "", 46, 15)
 	for b in [b1, b4, b2, b3]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		br.add_child(b)
@@ -4893,7 +4864,7 @@ func _show_title() -> void:
 	audio.set_phase(-1)
 	var db: Button = screens["title"].get_meta("daily_btn")
 	var solved := int(progress.get("daily", {}).get("last", 0)) == DailyGenerator.date_seed()
-	UIKit.set_text(db, "GÜNLÜK ✓" if solved else "GÜNLÜK")
+	UIKit.set_text(db, I18n.t("GÜNLÜK ✓") if solved else I18n.t("GÜNLÜK"))
 	_show("title")
 
 ## Başlık ekranında seviye önizlemesi yerine Blender dioraması + selam veren iskeletli robot (varsa)
@@ -5009,7 +4980,7 @@ func _level_bubble(i: int, _p: Dictionary, locked: bool, current: bool) -> Contr
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top.add_child(ic)
 	vb.add_child(top)
-	var name := UIKit.label(String(levels[i]["name"]), 13, BP.TEXT_MUTED if locked else BP.TEXT_LABEL, UIKit.font_bold)
+	var name := UIKit.label(I18n.t(String(levels[i]["name"])), 13, BP.TEXT_MUTED if locked else BP.TEXT_LABEL, UIKit.font_bold)
 	name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name.max_lines_visible = 2
 	name.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -5029,7 +5000,7 @@ func _level_bubble(i: int, _p: Dictionary, locked: bool, current: bool) -> Contr
 	if not ch.is_empty():
 		var cl := UIKit.label(" +%d" % ch.size(), 12, BP.ACCENT_CYAN, UIKit.font_black)
 		cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cl.tooltip_text = "Tamamlanan meydan okuma"
+		cl.tooltip_text = I18n.t("Tamamlanan meydan okuma")
 		stars.add_child(cl)
 	vb.add_child(stars)
 	if locked:
@@ -5063,7 +5034,7 @@ func _start_level(i: int) -> void:
 	undo_stack = []
 	_prog_snap = prog.duplicate(true)
 	_hint_used = false
-	lbl_hint.text = levels[i].get("hint", "")
+	lbl_hint.text = I18n.t(String(levels[i].get("hint", "")))
 	_hide_hint()
 	_hide_nova()
 	_render_palette()
@@ -5075,7 +5046,7 @@ func _start_level(i: int) -> void:
 	audio.set_phase(LevelProgressionManager.phase_of(mini(i, LEVEL_CUSTOM - 1)) if i < LEVEL_CUSTOM else 10)
 	if not instant:
 		_animate_hud_in()
-		_speak(String(levels[i]["name"]))
+		_speak(I18n.t(String(levels[i]["name"])))
 	if _maybe_story(i):
 		return
 	var intro = levels[i].get("intro")
@@ -5130,21 +5101,21 @@ func _open_backup() -> void:
 func _update_settings_buttons() -> void:
 	var so: Control = screens["settings"]
 	if screens.has("_asmr_head"):
-		(screens["_asmr_head"] as Label).text = "ASMR SES TESTİ" + ("" if Sfx.asmr().available else " (dosyalar yok → prosedürel)")
+		(screens["_asmr_head"] as Label).text = I18n.t("ASMR SES TESTİ") + ("" if Sfx.asmr().available else I18n.t(" (dosyalar yok → prosedürel)"))
 	for pair in [[btn_sound, audio.sound_on, "sound"], [btn_music, audio.music_on, "music"]]:
 		var b: Button = pair[0]
 		var on: bool = pair[1]
 		BP.style_button(b, BP.Variant.CYAN_OUTLINE if on else BP.Variant.DEFAULT, BP.R_STD)
 		UIKit.set_icon(b, pair[2] if on else pair[2] + "_off")
 		(b.get_meta("icon") as UIKit.Icon).color = BP.ACCENT_CYAN if on else BP.TEXT_MUTED
-	UIKit.set_text(btn_gfx, "Grafik: " + ["Düşük", "Orta", "Yüksek"][gfx])
+	UIKit.set_text(btn_gfx, "Grafik: " + [I18n.t("Düşük"), "Orta", I18n.t("Yüksek")][gfx])
 	var segs: Array = so.get_meta("gfx_segs")
 	for i in segs.size():
 		var sb: Button = segs[i]
 		BP.style_button(sb, BP.Variant.CYAN_OUTLINE if i == gfx else BP.Variant.DEFAULT, 0 if i == 1 else BP.R_SMALL)
 		if i != gfx:
 			sb.add_theme_color_override("font_color", BP.TEXT_MUTED)
-	UIKit.set_text(btn_vib, "Titreşim: " + ("Açık" if progress.get("haptics", true) else "Kapalı"))
+	UIKit.set_text(btn_vib, I18n.t("Titreşim: ") + (I18n.t("Açık") if progress.get("haptics", true) else I18n.t("Kapalı")))
 	(btn_vib.get_meta("check") as CheckButton).set_pressed_no_signal(progress.get("haptics", true))
 	var acc: Dictionary = progress.get("access", {})
 	for key in ["cb", "big", "tts"]:
@@ -5155,7 +5126,7 @@ func _update_settings_buttons() -> void:
 			(c as Button).disabled = not can_theme
 	_update_theme_label()
 	if not can_theme:
-		lbl_theme.text = "Tema (oyun içinde)"
+		lbl_theme.text = I18n.t("Tema (oyun içinde)")
 	# ayarlar kartı ekrana sığsın: kaydırma yüksekliği görünür alana göre
 	var vs := get_viewport().get_visible_rect().size
 	var sc: ScrollContainer = so.get_meta("scroll")
@@ -5221,7 +5192,7 @@ func _build_theme_bar() -> void:
 	theme_bar.add_theme_constant_override("separation", 6)
 	theme_bar.mouse_filter = Control.MOUSE_FILTER_PASS
 	var prev := UIKit.round_button("back", func(): _cycle_theme(-1), 44)
-	prev.tooltip_text = "Önceki tema  ["
+	prev.tooltip_text = I18n.t("Önceki tema  [")
 	theme_bar.add_child(prev)
 	var lp := PanelContainer.new()
 	lp.add_theme_stylebox_override("panel", BP.chamfer(Color("#06102099"), BP.R_SMALL, Color(BP.BORDER_STEEL, 0.6), 1.0, 8))
@@ -5237,7 +5208,7 @@ func _build_theme_bar() -> void:
 	var nic: Control = nxt.get_meta("icon")
 	nic.scale = Vector2(-1, 1)
 	nic.resized.connect(func(): nic.pivot_offset = nic.size / 2)
-	nxt.tooltip_text = "Sonraki tema  ]"
+	nxt.tooltip_text = I18n.t("Sonraki tema  ]")
 	theme_bar.add_child(nxt)
 
 
@@ -5264,8 +5235,8 @@ func _update_theme_label() -> void:
 	if lbl_theme == null or theme_app == null or theme_app.theme == null:
 		return
 	var t := theme_app.theme
-	lbl_theme.text = "%s (%d/15)" % [t.theme_name, t.chapter_id]
-	var tip := "%s · %s" % [t.theme_name, t.concept_name]
+	lbl_theme.text = "%s (%d/15)" % [I18n.t(t.theme_name), t.chapter_id]
+	var tip := "%s · %s" % [I18n.t(t.theme_name), I18n.t(t.concept_name)]
 	lbl_theme.tooltip_text = tip
 	if theme_bar:
 		theme_bar.tooltip_text = tip
@@ -5302,7 +5273,7 @@ func _on_quality_picked(lvl: int) -> void:
 	if lvl < gfx:
 		gfx = lvl
 		_apply_gfx()
-		_toast("Grafik otomatik ayarlandı: " + ["Düşük", "Orta", "Yüksek"][gfx])
+		_toast(I18n.t("Grafik otomatik ayarlandı: ") + [I18n.t("Düşük"), "Orta", I18n.t("Yüksek")][gfx])
 
 func _toggle_perf_label() -> void:
 	if perf_label == null:
@@ -5321,7 +5292,7 @@ func _update_perf_label() -> void:
 	var vrid := get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vrid, true)
 	var gpu_tag := "" if perf.gpu_name == "" else "\n" + perf.gpu_name
-	perf_label.text = "%d FPS · %.1f ms\nGPU %.1f ms · CPU %.1f ms\n%d çizim · %dk üçgen · 3D %%%d%s" % [roundi(perf.fps()), perf.frame_ms(),
+	perf_label.text = I18n.t("%d FPS · %.1f ms\nGPU %.1f ms · CPU %.1f ms\n%d çizim · %dk üçgen · 3D %%%d%s") % [roundi(perf.fps()), perf.frame_ms(),
 		RenderingServer.viewport_get_measured_render_time_gpu(vrid), RenderingServer.viewport_get_measured_render_time_cpu(vrid),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
@@ -5362,10 +5333,10 @@ func _update_hud() -> void:
 		if levels[k]["chapter"] != last:
 			last = levels[k]["chapter"]
 			ch += 1
-	lbl_chap.text = ("FAZ %02d // %s" % [ch, def["chapter"]]).to_upper()
+	lbl_chap.text = (I18n.t("FAZ %02d // %s") % [ch, I18n.t(String(def["chapter"]))]).to_upper()
 	if level_idx >= LEVEL_CUSTOM:
-		lbl_chap.text = String(def.get("chapter_tag", "ÖZEL // KULE")).to_upper()
-	lbl_name.text = ("%d. %s" % [level_idx + 1, def["name"]]) if level_idx < LEVEL_CUSTOM else String(def["name"])
+		lbl_chap.text = String(def.get("chapter_tag", I18n.t("ÖZEL // KULE"))).to_upper()
+	lbl_name.text = ("%d. %s" % [level_idx + 1, I18n.t(String(def["name"]))]) if level_idx < LEVEL_CUSTOM else String(def["name"])
 	var blocks := Program.block_count(prog)
 	var st := _stars_for(blocks, int(def["par"])) if blocks > 0 else 3
 	lbl_blocks.text = "%d / %d" % [blocks, int(def["par"])]
@@ -5398,8 +5369,8 @@ func _toggle_hint() -> void:
 		_hide_nova()
 		_hint_used = true
 		var h := LevelProgressionManager.next_hint_step(levels[level_idx], prog)
-		var base: String = levels[level_idx].get("hint", "")
-		lbl_hint.text = base + ("\n\n" + String(h["text"]) if not h.is_empty() else "\n\nProgramın kayıtlı çözümle aynı — çalıştır!")
+		var base: String = I18n.t(String(levels[level_idx].get("hint", "")))
+		lbl_hint.text = base + ("\n\n" + String(h["text"]) if not h.is_empty() else I18n.t("\n\nProgramın kayıtlı çözümle aynı — çalıştır!"))
 		if not h.is_empty():
 			active_row = String(h["row"])
 			var hi := int(h["idx"])
@@ -5441,22 +5412,22 @@ func _toast(msg: String) -> void:
 
 func _prepare_win(stars: int, blocks: int, par: int) -> void:
 	win_card.set_meta("stars", stars)
-	lbl_win_title.text = ["İYİ İŞ!", "GÜZEL!", "HARİKA!"][stars - 1]
-	var txt := "%d blokla çözdün · par %d\n%s" % [blocks, par, LevelProgressionManager.efficiency_text(blocks, par)]
+	lbl_win_title.text = [I18n.t("İYİ İŞ!"), I18n.t("GÜZEL!"), I18n.t("HARİKA!")][stars - 1]
+	var txt := I18n.t("%d blokla çözdün · par %d\n%s") % [blocks, par, LevelProgressionManager.efficiency_text(blocks, par)]
 	if level_idx >= LEVEL_CUSTOM:
 		match custom_kind:
 			"daily":
-				txt = "Günlük bulmaca çözüldü · %d blok · par %d\n%s\nSeri: %d gün" % [blocks, par, LevelProgressionManager.efficiency_text(blocks, par), int(progress.get("daily", {}).get("streak", 0))]
+				txt = I18n.t("Günlük bulmaca çözüldü · %d blok · par %d\n%s\nSeri: %d gün") % [blocks, par, LevelProgressionManager.efficiency_text(blocks, par), int(progress.get("daily", {}).get("streak", 0))]
 			"bug":
-				txt = "Hata ayıklandı · %d düzenleme (%d hata vardı)\nToplam av: %d" % [_bug_edits, int(levels[level_idx].get("bugs", 1)), int(progress.get("stats", {}).get("bugs", 0))]
+				txt = I18n.t("Hata ayıklandı · %d düzenleme (%d hata vardı)\nToplam av: %d") % [_bug_edits, int(levels[level_idx].get("bugs", 1)), int(progress.get("stats", {}).get("bugs", 0))]
 			"editor":
-				txt = "Kulen doğrulandı! Par: %d blok.\nAtölyeye dön ve KAYDET ile paylaşım kodunu al." % blocks
+				txt = I18n.t("Kulen doğrulandı! Par: %d blok.\nAtölyeye dön ve KAYDET ile paylaşım kodunu al.") % blocks
 			_:
-				txt = "Özel kule çözüldü · %d blok" % blocks
+				txt = I18n.t("Özel kule çözüldü · %d blok") % blocks
 	elif blocks < par:
-		txt += "\nPar'dan da kısa — usta programcı!"
+		txt += I18n.t("\nPar'dan da kısa — usta programcı!")
 	elif stars < 3:
-		txt += "\n3 yıldız için en fazla %d blok kullan." % par
+		txt += I18n.t("\n3 yıldız için en fazla %d blok kullan.") % par
 		var tip := Nova.suggest(levels[level_idx], prog)
 		if tip != "":
 			txt += "\n" + tip
@@ -5475,8 +5446,8 @@ func _prepare_win(stars: int, blocks: int, par: int) -> void:
 			p.add_theme_stylebox_override("panel", BP.chamfer(Color("#00E5FF14") if c["ok"] else Color("#0B192E80"), BP.R_SMALL, BP.ACCENT_CYAN if c["ok"] else Color(BP.TEXT_MUTED, 0.5), 1.0, 6))
 			var v := VBoxContainer.new()
 			v.add_theme_constant_override("separation", -2)
-			v.add_child(BP.tag(("✓ " if c["ok"] else "") + String(c["name"]), 12, BP.ACCENT_CYAN if c["ok"] else BP.TEXT_MUTED))
-			v.add_child(UIKit.label(String(c["desc"]), 12, BP.TEXT_LABEL))
+			v.add_child(BP.tag(("✓ " if c["ok"] else "") + I18n.t(String(c["name"])), 12, BP.ACCENT_CYAN if c["ok"] else BP.TEXT_MUTED))
+			v.add_child(UIKit.label(I18n.t(String(c["desc"])), 12, BP.TEXT_LABEL))
 			p.add_child(v)
 			row.add_child(p)
 		cl.add_child(row)
@@ -5485,9 +5456,9 @@ func _prepare_win(stars: int, blocks: int, par: int) -> void:
 	var lb: Label = btn_next.get_meta("label")
 	if level_idx >= LEVEL_CUSTOM:
 		btn_next.visible = true
-		lb.text = {"editor": "ATÖLYEYE DÖN", "bug": "YENİ AV"}.get(custom_kind, "ANA MENÜ")
+		lb.text = {"editor": I18n.t("ATÖLYEYE DÖN"), "bug": I18n.t("YENİ AV")}.get(custom_kind, I18n.t("ANA MENÜ"))
 	else:
-		lb.text = "SONRAKİ"
+		lb.text = I18n.t("SONRAKİ")
 		btn_next.visible = level_idx < LEVEL_CUSTOM - 1
 
 
@@ -5576,7 +5547,7 @@ func _render_palette() -> void:
 	var prev_cmds: Array = levels[level_idx - 1]["cmds"] if level_idx > 0 else []
 	for c in levels[level_idx]["cmds"]:
 		var b := _tile({"c": c, "k": ""}, 52)
-		b.tooltip_text = Program.COMMANDS[c]["name"] + " — " + Program.COMMANDS[c]["desc"]
+		b.tooltip_text = I18n.t(Program.COMMANDS[c]["name"]) + " — " + I18n.t(Program.COMMANDS[c]["desc"])
 		var cc: String = c
 		b.pressed.connect(func():
 			var fr := b.get_global_rect()
@@ -5748,13 +5719,13 @@ func _render_rows() -> void:
 	if sel != null and sel["idx"] < prog[sel["row"]].size():
 		var ins: Dictionary = prog[sel["row"]][sel["idx"]]
 		var cname: String = COND_NAME[ins["k"]]
-		var caption := "Koşul: " + cname
+		var caption := I18n.t("Koşul: ") + cname
 		btn_cond.disabled = not levels[level_idx].get("conds", false) or ins["c"] == "W"
 		btn_rep.visible = levels[level_idx].get("reps", false)
 		UIKit.set_text(btn_rep, "×%d" % int(ins.get("n", 1)))
 		btn_rep.disabled = ins["c"] in ["W", "C"]
 		if btn_cond.disabled:
-			caption = "Bu seviyede koşul yok"
+			caption = I18n.t("Bu seviyede koşul yok")
 		# Button.text ayrıca çizilir; etiketle üst üste binmesin.
 		btn_cond.text = ""
 		UIKit.set_text(btn_cond, caption)
@@ -5781,7 +5752,7 @@ func _insert(c: String) -> void:
 		return
 	var cap := int(levels[level_idx]["slots"].get(active_row, 0))
 	if prog[active_row].size() >= cap:
-		_toast("%s satırı dolu (%d blok)" % [ROW_LABEL[active_row], cap])
+		_toast(I18n.t("%s satırı dolu (%d blok)") % [ROW_LABEL[active_row], cap])
 		audio.play("bump")
 		var rp = rows_box.get_node_or_null(active_row)
 		if rp:
@@ -5792,7 +5763,7 @@ func _insert(c: String) -> void:
 	sel = null
 	audio.play("pop", randf_range(0.95, 1.1))
 	Sfx.call_ah("ui_thock")
-	_speak(String(Program.COMMANDS[c]["name"]))
+	_speak(I18n.t(String(Program.COMMANDS[c]["name"])))
 	_wake_robot()
 	Sfx.asmr().notify_code()
 	_prog_changed()
@@ -5951,7 +5922,7 @@ func _undo() -> void:
 	_undo_hold = 0.0
 	if not _editable() or undo_stack.is_empty():
 		if undo_stack.is_empty():
-			_toast("Geri alınacak bir şey yok")
+			_toast(I18n.t("Geri alınacak bir şey yok"))
 		return
 	prog = undo_stack.pop_back()
 	_prog_snap = prog.duplicate(true)
@@ -6051,7 +6022,7 @@ func _autotest() -> void:
 	var fw := FileAccess.open(tmp + "/000003.log", FileAccess.WRITE)
 	fw.store_buffer(fake)
 	fw.close()
-	var found := _scan_leveldb(ProjectSettings.globalize_path(tmp))
+	var found := SaveIO.scan_leveldb(ProjectSettings.globalize_path(tmp))
 	var mig_ok := found != "" and int(JSON.parse_string(found)["unlocked"]) == 9
 	print("autotest göç (WebView localStorage): %s" % ("TAMAM" if mig_ok else "HATA"))
 	DirAccess.remove_absolute(tmp + "/000003.log")
@@ -6326,7 +6297,7 @@ func _check_play_layout(idx: int, tag: String, fails: Array) -> void:
 	if idx == 0:
 		_select("main", 0)
 		var shown: String = (btn_cond.get_meta("label") as Label).text
-		if btn_cond.text != "" or shown.find("\n") >= 0 or (shown.find("Her zaman") >= 0 and shown.find("Koşul yok") >= 0):
+		if btn_cond.text != "" or shown.find("\n") >= 0 or (shown.find(I18n.t("Her zaman")) >= 0 and shown.find(I18n.t("Koşul yok")) >= 0):
 			fails.append("%s koşul yazısı üst üste '%s' / '%s'" % [where, btn_cond.text, shown])
 
 func _tab_named(row: String) -> Button:
@@ -6404,6 +6375,8 @@ func _shot(spec: String) -> void:
 		progress["unlocked_parts"] = ids
 		_open_assembly("assembly" if a[0] == "asm" else "showcase", n)
 		assembly.modulate.a = 1.0
+		# mağaza görüntüsü: yalnızca hata ayıklama derlemesinde görünen test düğmesi gizlenir
+		assembly.btn_test.visible = false
 		for f in 20:
 			await get_tree().process_frame
 		if a[0] == "asm":
@@ -6412,6 +6385,9 @@ func _shot(spec: String) -> void:
 			assembly.advance(float(a[2]))
 			assembly.set_process(false)
 		for f in 40:
+			await get_tree().process_frame
+		assembly.btn_test.visible = false
+		for f in 2:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png(parts[1])
 		get_tree().quit()
@@ -6641,7 +6617,7 @@ func _feeltest() -> void:
 		fails.append("montaj: 2x hızda 8 sn içinde bitmedi (t=%.2f)" % asm.t)
 	if asm.new_node.global_position.distance_to(tgt) > 0.01 or not asm.btn_next.visible:
 		fails.append("montaj: parça yerine oturmadı ya da Sonraki görünmüyor")
-	if not ("Parça 14/100" in asm.lbl_caption.text and "Takıldı" in asm.lbl_caption.text):
+	if not (I18n.t("Parça 14/100") in asm.lbl_caption.text and I18n.t("Takıldı") in asm.lbl_caption.text):
 		fails.append("montaj yazısı: " + asm.lbl_caption.text)
 	asm.setup("assembly", pre, 14)
 	asm._skip()
@@ -6786,7 +6762,7 @@ func _bp_button(text: String, v: int, cb: Callable, icon := "", h := 52.0, fsize
 
 func _pc_button(h := 52.0) -> Button:
 	# "BİLGİSAYARIM (X/100)" + alt kenarında ince amber ilerleme çubuğu
-	var b := _bp_button("BİLGİSAYARIM", BP.Variant.DEFAULT, func(): _open_assembly("showcase"), "sparkle", h)
+	var b := _bp_button(I18n.t("BİLGİSAYARIM"), BP.Variant.DEFAULT, func(): _open_assembly("showcase"), "sparkle", h)
 	var bar := BP.Bar.new(0.0, 3.0)
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bar.offset_top = -5
@@ -6832,7 +6808,7 @@ func _render_level_phase() -> void:
 		var open := rng.size() > 0 and int(rng[0]) < unlocked
 		var tb := Button.new()
 		tb.focus_mode = Control.FOCUS_NONE
-		tb.text = "%02d %s" % [pi + 1, String(ph.get("name", "")).to_upper()]
+		tb.text = "%02d %s" % [pi + 1, I18n.t(String(ph.get("name", ""))).to_upper()]
 		tb.custom_minimum_size = Vector2(0, 44)
 		tb.add_theme_font_override("font", UIKit.font_black)
 		tb.add_theme_font_size_override("font_size", 15)
@@ -6861,9 +6837,9 @@ func _render_level_phase() -> void:
 	var tel: Dictionary = lv.get_meta("tel")
 	var pip := "res://assets/ui/phase_%02d.png" % (_lv_phase + 1)
 	(tel["icon"] as TextureRect).texture = load(pip) if ResourceLoader.exists(pip) else null
-	(tel["a"] as Label).text = "FAZ %02d // %s" % [_lv_phase + 1, String(ph2.get("name", "")).to_upper()]
+	(tel["a"] as Label).text = I18n.t("FAZ %02d // %s") % [_lv_phase + 1, String(ph2.get("name", "")).to_upper()]
 	(tel["b"] as Label).text = String(ph2.get("hardware", ""))
-	(tel["c"] as Label).text = "PARÇA %d/10  ·  AÇIK %d/10  ·  ★ %d/30" % [LevelProgressionManager.parts_in_phase(_lv_phase, _parts()), open_n, got]
+	(tel["c"] as Label).text = I18n.t("PARÇA %d/10  ·  AÇIK %d/10  ·  ★ %d/30") % [LevelProgressionManager.parts_in_phase(_lv_phase, _parts()), open_n, got]
 	(tel["n"] as Label).text = "%d/%d" % [done, rng2.size()]
 	(tel["bar"] as BP.Bar).set_value(float(done) / maxf(1.0, rng2.size()))
 	var cur := unlocked - 1
@@ -6913,7 +6889,7 @@ func _build_feature_screens() -> void:
 	var dvb := VBoxContainer.new()
 	dvb.add_theme_constant_override("separation", 12)
 	dcard.add_child(dvb)
-	_modal_head(dvb, "GÜNLÜK BULMACA", "DAILY // ")
+	_modal_head(dvb, I18n.t("GÜNLÜK BULMACA"), "DAILY // ")
 	var dinfo := UIKit.label("", 17, BP.TEXT_LABEL)
 	dinfo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dinfo.custom_minimum_size = Vector2(370, 0)
@@ -6921,8 +6897,8 @@ func _build_feature_screens() -> void:
 	var dstat := HBoxContainer.new()
 	dstat.add_theme_constant_override("separation", 8)
 	dvb.add_child(dstat)
-	dvb.add_child(_bp_button("BAŞLA", BP.Variant.PRIMARY, _start_daily, "play", 54, 20))
-	dvb.add_child(_bp_button("KAPAT", BP.Variant.DANGER, _show_title, "close", 46))
+	dvb.add_child(_bp_button(I18n.t("BAŞLA"), BP.Variant.PRIMARY, _start_daily, "play", 54, 20))
+	dvb.add_child(_bp_button(I18n.t("KAPAT"), BP.Variant.DANGER, _show_title, "close", 46))
 	dl.set_meta("info", dinfo)
 	dl.set_meta("stat", dstat)
 	dl.set_meta("tag", (dvb.get_child(0) as VBoxContainer).get_child(0))
@@ -6936,22 +6912,22 @@ func _build_feature_screens() -> void:
 	var wvb := VBoxContainer.new()
 	wvb.add_theme_constant_override("separation", 10)
 	wcard.add_child(wvb)
-	_modal_head(wvb, "KULE ATÖLYESİ", "EDITOR // PAYLAŞIM")
-	wvb.add_child(_bp_button("YENİ KULE TASARLA", BP.Variant.PRIMARY, func(): _open_editor({}), "grid", 52))
-	wvb.add_child(_bp_button("HATA AVI // BOZUK PROGRAMI ONAR", BP.Variant.AMBER, _start_bug_hunt, "play", 52))
-	wvb.add_child(BP.tag("PAYLAŞIM KODU (KKL1:…)", 12))
+	_modal_head(wvb, I18n.t("KULE ATÖLYESİ"), I18n.t("EDITOR // PAYLAŞIM"))
+	wvb.add_child(_bp_button(I18n.t("YENİ KULE TASARLA"), BP.Variant.PRIMARY, func(): _open_editor({}), "grid", 52))
+	wvb.add_child(_bp_button(I18n.t("HATA AVI // BOZUK PROGRAMI ONAR"), BP.Variant.AMBER, _start_bug_hunt, "play", 52))
+	wvb.add_child(BP.tag(I18n.t("PAYLAŞIM KODU (KKL1:…)"), 12))
 	var code_edit := TextEdit.new()
 	code_edit.custom_minimum_size = Vector2(410, 70)
 	code_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	code_edit.placeholder_text = "Bir arkadaşının kule kodunu buraya yapıştır"
+	code_edit.placeholder_text = I18n.t("Bir arkadaşının kule kodunu buraya yapıştır")
 	wvb.add_child(code_edit)
-	wvb.add_child(_bp_button("KODLA OYNA", BP.Variant.CYAN_OUTLINE, func():
+	wvb.add_child(_bp_button(I18n.t("KODLA OYNA"), BP.Variant.CYAN_OUTLINE, func():
 		var d := _parse_level_code(code_edit.text)
 		if d.is_empty():
-			_toast("Geçersiz kule kodu")
+			_toast(I18n.t("Geçersiz kule kodu"))
 			return
 		_play_custom(d, "code"), "play", 48))
-	wvb.add_child(BP.tag("KULELERİM", 12))
+	wvb.add_child(BP.tag(I18n.t("KULELERİM"), 12))
 	var wlist := VBoxContainer.new()
 	wlist.add_theme_constant_override("separation", 6)
 	var wsc := ScrollContainer.new()
@@ -6961,7 +6937,7 @@ func _build_feature_screens() -> void:
 	wsc.add_child(wlist)
 	wvb.add_child(wsc)
 	DragScroller.attach(wsc)
-	wvb.add_child(_bp_button("KAPAT", BP.Variant.DANGER, _show_title, "close", 46))
+	wvb.add_child(_bp_button(I18n.t("KAPAT"), BP.Variant.DANGER, _show_title, "close", 46))
 	ws.set_meta("list", wlist)
 	ws.set_meta("code", code_edit)
 	_center_box(ws, wcard)
@@ -6974,7 +6950,7 @@ func _build_feature_screens() -> void:
 	var avb := VBoxContainer.new()
 	avb.add_theme_constant_override("separation", 10)
 	acard.add_child(avb)
-	_modal_head(avb, "BAŞARIMLAR", "LOG // ACHIEVEMENTS")
+	_modal_head(avb, I18n.t("BAŞARIMLAR"), "LOG // ACHIEVEMENTS")
 	var asc := ScrollContainer.new()
 	asc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	asc.custom_minimum_size = Vector2(0, 300)
@@ -6984,7 +6960,7 @@ func _build_feature_screens() -> void:
 	asc.add_child(alist)
 	avb.add_child(asc)
 	DragScroller.attach(asc)
-	var coll_l := BP.tag("ROBO // KOLEKSİYON", 12)
+	var coll_l := BP.tag(I18n.t("ROBO // KOLEKSİYON"), 12)
 	avb.add_child(coll_l)
 	var csc := ScrollContainer.new()
 	csc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -6995,19 +6971,19 @@ func _build_feature_screens() -> void:
 	csc.add_child(cvb)
 	avb.add_child(csc)
 	DragScroller.attach(csc)
-	cvb.add_child(BP.tag("AKSESUAR", 11, BP.TEXT_LABEL))
+	cvb.add_child(BP.tag(I18n.t("AKSESUAR"), 11, BP.TEXT_LABEL))
 	var arow := HFlowContainer.new()
 	arow.add_theme_constant_override("h_separation", 6)
 	arow.add_theme_constant_override("v_separation", 6)
 	cvb.add_child(arow)
-	cvb.add_child(BP.tag("GÖVDE BOYASI", 11, BP.TEXT_LABEL))
+	cvb.add_child(BP.tag(I18n.t("GÖVDE BOYASI"), 11, BP.TEXT_LABEL))
 	var prow := HFlowContainer.new()
 	prow.add_theme_constant_override("h_separation", 6)
 	prow.add_theme_constant_override("v_separation", 6)
 	cvb.add_child(prow)
 	ac.set_meta("paint", prow)
 	ac.set_meta("coll", coll_l)
-	avb.add_child(_bp_button("KAPAT", BP.Variant.DANGER, func(): _show(screens.get("_ach_back", "title")), "close", 46))
+	avb.add_child(_bp_button(I18n.t("KAPAT"), BP.Variant.DANGER, func(): _show(screens.get("_ach_back", "title")), "close", 46))
 	ac.set_meta("list", alist)
 	ac.set_meta("acc", arow)
 	ac.set_meta("scroll", asc)
@@ -7037,7 +7013,7 @@ func _build_feature_screens() -> void:
 	stext.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stext.custom_minimum_size = Vector2(430, 0)
 	svb2.add_child(stext)
-	svb2.add_child(_bp_button("DEVAM", BP.Variant.PRIMARY, _close_story, "play", 50))
+	svb2.add_child(_bp_button(I18n.t("DEVAM"), BP.Variant.PRIMARY, _close_story, "play", 50))
 	sto.set_meta("tag", stag)
 	sto.set_meta("title", stitle)
 	sto.set_meta("text", stext)
@@ -7055,12 +7031,12 @@ func _build_feature_screens() -> void:
 	etop.position = Vector2(16, 14)
 	var etv := VBoxContainer.new()
 	etv.add_theme_constant_override("separation", 0)
-	etv.add_child(BP.tag("ATÖLYE // KULE EDİTÖRÜ", 12, Color(BP.ACCENT_CYAN, 0.8)))
+	etv.add_child(BP.tag(I18n.t("ATÖLYE // KULE EDİTÖRÜ"), 12, Color(BP.ACCENT_CYAN, 0.8)))
 	var einfo := UIKit.label("", 18, BP.TEXT_PRIMARY, UIKit.font_black)
 	etv.add_child(einfo)
 	einfo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	einfo.custom_minimum_size.x = 560   # _fit_widths dar ekranda görünür alana çeker
-	var ehelp := UIKit.label("Araç seç, sahnede kareye dokun. Sürükle: döndür · çift dokun: kamera", 13, BP.TEXT_LABEL)
+	var ehelp := UIKit.label(I18n.t("Araç seç, sahnede kareye dokun. Sürükle: döndür · çift dokun: kamera"), 13, BP.TEXT_LABEL)
 	ehelp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ehelp.custom_minimum_size.x = 560
 	etv.add_child(ehelp)
@@ -7076,7 +7052,7 @@ func _build_feature_screens() -> void:
 	tools.add_theme_constant_override("v_separation", 6)
 	evb.add_child(tools)
 	var tool_btns := {}
-	for tdef in [["b", "BLOK"], ["cr", "ÇÖKEN"], ["fu", "SİGORTA"], ["re", "RÖLE"], ["br", "KÖPRÜ"], ["bn", "KÖPRÜ ¬"], ["bt", "ZAMANLI"], ["x", "SİL"], ["s", "BAŞLA"], ["g", "HEDEF"]]:
+	for tdef in [["b", I18n.t("BLOK")], ["cr", I18n.t("ÇÖKEN")], ["fu", I18n.t("SİGORTA")], ["re", I18n.t("RÖLE")], ["br", I18n.t("KÖPRÜ")], ["bn", I18n.t("KÖPRÜ ¬")], ["bt", I18n.t("ZAMANLI")], ["x", I18n.t("SİL")], ["s", I18n.t("BAŞLA")], ["g", I18n.t("HEDEF")]]:
 		var tb := Button.new()
 		tb.text = tdef[1]
 		tb.focus_mode = Control.FOCUS_NONE
@@ -7102,21 +7078,21 @@ func _build_feature_screens() -> void:
 		b.pressed.connect(cb)
 		r2.add_child(b)
 		return b
-	mk.call("KAT ▲", func(): _editor_layer(1), 70)
-	mk.call("KAT ▼", func(): _editor_layer(-1), 70)
-	mk.call("YÖN ↻", _editor_rotate_start, 70)
-	var b_mode: Button = mk.call("DEVRE: OR", _editor_cmode, 104)
+	mk.call(I18n.t("KAT ▲"), func(): _editor_layer(1), 70)
+	mk.call(I18n.t("KAT ▼"), func(): _editor_layer(-1), 70)
+	mk.call(I18n.t("YÖN ↻"), _editor_rotate_start, 70)
+	var b_mode: Button = mk.call(I18n.t("DEVRE: OR"), _editor_cmode, 104)
 	ed.set_meta("cmode", b_mode)
-	mk.call("ANA −", func(): _editor_slots("main", -1))
-	mk.call("ANA +", func(): _editor_slots("main", 1))
+	mk.call(I18n.t("ANA −"), func(): _editor_slots("main", -1))
+	mk.call(I18n.t("ANA +"), func(): _editor_slots("main", 1))
 	mk.call("F1 −", func(): _editor_slots("p1", -1))
 	mk.call("F1 +", func(): _editor_slots("p1", 1))
 	var r3 := HBoxContainer.new()
 	r3.add_theme_constant_override("separation", 6)
 	evb.add_child(r3)
-	var b_test := _bp_button("TEST ET", BP.Variant.PRIMARY, _editor_test, "play", 48, 16)
-	var b_save := _bp_button("KAYDET", BP.Variant.AMBER, _editor_save, "save", 48, 16)
-	var b_exit := _bp_button("ÇIK", BP.Variant.DANGER, _editor_exit, "close", 48, 16)
+	var b_test := _bp_button(I18n.t("TEST ET"), BP.Variant.PRIMARY, _editor_test, "play", 48, 16)
+	var b_save := _bp_button(I18n.t("KAYDET"), BP.Variant.AMBER, _editor_save, "save", 48, 16)
+	var b_exit := _bp_button(I18n.t("ÇIK"), BP.Variant.DANGER, _editor_exit, "close", 48, 16)
 	for b in [b_test, b_save, b_exit]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		r3.add_child(b)
@@ -7139,9 +7115,9 @@ func _play_custom(d: Dictionary, kind: String) -> void:
 	custom_kind = kind
 	var def := d.duplicate(true)
 	if not def.has("chapter"):
-		def["chapter"] = "Özel"
+		def["chapter"] = I18n.t("Özel")
 	if not def.has("chapter_tag"):
-		def["chapter_tag"] = {"daily": "GÜNLÜK", "editor": "ATÖLYE // TEST", "bug": "HATA AVI", "code": "ÖZEL // KULE", "mine": "KULELERİM"}.get(kind, "ÖZEL") as String
+		def["chapter_tag"] = {"daily": I18n.t("GÜNLÜK"), "editor": I18n.t("ATÖLYE // TEST"), "bug": I18n.t("HATA AVI"), "code": I18n.t("ÖZEL // KULE"), "mine": I18n.t("KULELERİM")}.get(kind, I18n.t("ÖZEL")) as String
 	if not def.has("par"):
 		def["par"] = 99
 	_set_custom_def(def)
@@ -7155,11 +7131,11 @@ func _open_daily() -> void:
 	var dd: Dictionary = progress.get("daily", {})
 	var solved := int(dd.get("last", 0)) == seed
 	(dl.get_meta("tag") as Label).text = "DAILY // " + DailyGenerator.date_label(seed)
-	(dl.get_meta("info") as Label).text = "Herkes için aynı, bugüne özel bir kule. Sayaçlı tekrar (×2, ×3) bu bulmacada açık: tekrarlayan adımları tek blokta topla.%s" % ("\n\nBugünün bulmacası çözüldü — daha az blokla yeniden dene!" if solved else "")
+	(dl.get_meta("info") as Label).text = I18n.t("Herkes için aynı, bugüne özel bir kule. Sayaçlı tekrar (×2, ×3) bu bulmacada açık: tekrarlayan adımları tek blokta topla.%s") % (I18n.t("\n\nBugünün bulmacası çözüldü — daha az blokla yeniden dene!") if solved else "")
 	var st: HBoxContainer = dl.get_meta("stat")
 	for c in st.get_children():
 		c.queue_free()
-	for pair in [["SERİ", str(int(dd.get("streak", 0))) + " gün"], ["EN İYİ", (str(int(dd.get("best_blocks", 0))) + " blok") if solved else "—"], ["TOPLAM", str(int(dd.get("count", 0)))]]:
+	for pair in [[I18n.t("SERİ"), str(int(dd.get("streak", 0))) + I18n.t(" gün")], [I18n.t("EN İYİ"), (str(int(dd.get("best_blocks", 0))) + " blok") if solved else "—"], [I18n.t("TOPLAM"), str(int(dd.get("count", 0)))]]:
 		var p := PanelContainer.new()
 		p.add_theme_stylebox_override("panel", BP.panel_box(8))
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -7187,15 +7163,15 @@ func _start_bug_hunt() -> void:
 		if not d.is_empty():
 			d["par"] = 99
 			_play_custom(d, "bug")
-			_toast("HATA AVI // %d hata gizli" % int(d["bugs"]))
+			_toast(I18n.t("HATA AVI // %d hata gizli") % int(d["bugs"]))
 			return
-	_toast("Hata avı üretilemedi")
+	_toast(I18n.t("Hata avı üretilemedi"))
 
 func _start_daily() -> void:
 	var seed := DailyGenerator.date_seed()
 	var d := DailyGenerator.make(seed)
 	if d.is_empty():
-		_toast("Bugünün bulmacası üretilemedi")
+		_toast(I18n.t("Bugünün bulmacası üretilemedi"))
 		return
 	daily_seed = seed
 	_play_custom(d, "daily")
@@ -7240,8 +7216,8 @@ func _photo_exit() -> void:
 
 func _photo_apply() -> void:
 	var ph: Control = screens["photo"]
-	(ph.get_meta("filter") as Button).text = "FİLTRE: " + PHOTO_FILTERS[_photo_filter_i]
-	(ph.get_meta("dof") as Button).text = "DOF: " + ("AÇIK" if _photo_dof_on else "KAPALI")
+	(ph.get_meta("filter") as Button).text = I18n.t("FİLTRE: ") + PHOTO_FILTERS[_photo_filter_i]
+	(ph.get_meta("dof") as Button).text = "DOF: " + (I18n.t("AÇIK") if _photo_dof_on else I18n.t("KAPALI"))
 	if post_fx != null:
 		(post_fx.material as ShaderMaterial).set_shader_parameter("filter", _photo_filter_i)
 		post_fx.visible = gfx >= 1 or _photo_filter_i > 0
@@ -7289,6 +7265,8 @@ func _photo_input(ev: InputEvent) -> void:
 		cam_az += ev.relative.x * 0.35
 		photo_el = clampf(photo_el + ev.relative.y * 0.004, 0.12, 1.45)
 
+var _photo_last := ""
+
 func _photo_capture() -> void:
 	var ph: Control = screens["photo"]
 	var bar: Control = ph.get_meta("bar")
@@ -7301,15 +7279,22 @@ func _photo_capture() -> void:
 	var name := "kayip_kuleler_%s.png" % stamp
 	DirAccess.make_dir_recursive_absolute("user://photos")
 	var err := img.save_png("user://photos/" + name)
-	# mümkünse cihazın Resimler klasörüne de kopyala (izin yoksa sessizce atlanır)
-	var where := "uygulama klasörü"
+	# Galeriye: Android 11+ kapsamlı depolamada uygulama kendi oluşturduğu PNG'yi izinsiz olarak
+	# Pictures/KayipKuleler'e yazabilir ve sistem onu galeriye ekler. Yazılamadıysa (Android 10 ve öncesi)
+	# fotoğraf uygulama klasöründe kalır; "AÇ" düğmesi onu sistemin görüntüleyicisinde açar (oradan paylaş/kaydet).
+	var where := I18n.t("uygulama klasörü · AÇ ile paylaş")
+	_photo_last = ProjectSettings.globalize_path("user://photos/" + name)
 	var pics := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	if pics != "":
 		var d := pics.path_join("KayipKuleler")
-		if DirAccess.make_dir_recursive_absolute(d) == OK and img.save_png(d.path_join(name)) == OK:
-			where = "Resimler/KayipKuleler"
+		DirAccess.make_dir_recursive_absolute(d)
+		if img.save_png(d.path_join(name)) == OK and FileAccess.file_exists(d.path_join(name)):
+			where = I18n.t("Galeri › Resimler/KayipKuleler")
+			_photo_last = d.path_join(name)
+	if screens["photo"].has_meta("open"):
+		(screens["photo"].get_meta("open") as Button).visible = true
 	if err != OK:
-		_toast("Fotoğraf kaydedilemedi")
+		_toast(I18n.t("Fotoğraf kaydedilemedi"))
 		return
 	# deklanşör flaşı
 	var fl := ColorRect.new()
@@ -7326,7 +7311,7 @@ func _photo_capture() -> void:
 	progress["stats"] = st
 	_save_progress()
 	_check_achievements()
-	_toast("Fotoğraf kaydedildi · " + where)
+	_toast(I18n.t("Fotoğraf kaydedildi · ") + where)
 
 func _custom_win(blocks: int, par: int) -> void:
 	match custom_kind:
@@ -7386,7 +7371,7 @@ func _render_workshop_list() -> void:
 		c.queue_free()
 	var mine: Array = progress.get("my_towers", [])
 	if mine.is_empty():
-		wl.add_child(UIKit.label("Henüz kaydedilmiş kulen yok. Bir tane tasarla ve TEST ET ile doğrula.", 14, BP.TEXT_MUTED))
+		wl.add_child(UIKit.label(I18n.t("Henüz kaydedilmiş kulen yok. Bir tane tasarla ve TEST ET ile doğrula."), 14, BP.TEXT_MUTED))
 	for k in mine.size():
 		var e: Dictionary = mine[k]
 		var row := HBoxContainer.new()
@@ -7403,13 +7388,16 @@ func _render_workshop_list() -> void:
 				_play_custom(d, "mine"), 44, UIKit.GREEN)
 		row.add_child(bp)
 		var be := UIKit.round_button("grid", func(): _open_editor(_parse_level_code(code)), 44)
-		be.tooltip_text = "Düzenle"
+		be.tooltip_text = I18n.t("Düzenle")
 		row.add_child(be)
 		var bs := UIKit.round_button("save", func():
 			DisplayServer.clipboard_set(code)
-			_toast("Kule kodu kopyalandı"), 44)
-		bs.tooltip_text = "Kodu kopyala"
+			_toast(I18n.t("Kule kodu kopyalandı")), 44)
+		bs.tooltip_text = I18n.t("Kodu kopyala")
 		row.add_child(bs)
+		var bq := UIKit.round_button("qr", func(): _show_qr(String(e.get("name", "Kule")), code), 44)
+		bq.tooltip_text = I18n.t("QR kodu göster")
+		row.add_child(bq)
 		var bd := UIKit.round_button("trash", func():
 			(progress["my_towers"] as Array).remove_at(kk)
 			_save_progress()
@@ -7417,12 +7405,43 @@ func _render_workshop_list() -> void:
 		row.add_child(bd)
 		wl.add_child(row)
 
+func _show_qr(title: String, code: String) -> void:
+	# KKL1 kule kodunu QR olarak gösterir: başka telefon kamerayla okuyup metni kopyalar
+	audio.play("tap")
+	var m := QRCode.encode(code)
+	if m.is_empty():
+		_toast(I18n.t("Kod QR için çok uzun"))
+		return
+	var ov := _overlay(0.5)
+	ov.visible = true
+	var card := UIKit.card(0.98, 34, 22)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	card.add_child(vb)
+	_modal_head(vb, title.to_upper(), "SYS // QR")
+	var side := mini(int(get_viewport().get_visible_rect().size.x * 0.8), 520)
+	var img := QRCode.to_image(m, maxi(2, side / (m.size() + 8)))
+	var tr := TextureRect.new()
+	tr.texture = ImageTexture.create_from_image(img)
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.custom_minimum_size = Vector2(side, side)
+	vb.add_child(tr)
+	var l := UIKit.label(I18n.t("Diğer telefonun kamerasıyla okut, çıkan KKL1 kodunu Atölye › PAYLAŞIM KODU alanına yapıştırıp KODLA OYNA'ya bas."), 15, BP.TEXT_LABEL)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(side, 0)
+	vb.add_child(l)
+	var close := _bp_button(I18n.t("KAPAT"), BP.Variant.DANGER, func(): ov.queue_free(), "", 48, 16)
+	vb.add_child(close)
+	_center_box(ov, card)
+
 # ---------- kule editörü ----------
 
 func _open_editor(d: Dictionary) -> void:
 	audio.play("tap")
 	if d.is_empty():
-		d = {"name": "Kulem %d" % ((progress.get("my_towers", []) as Array).size() + 1),
+		d = {"name": I18n.t("Kulem %d") % ((progress.get("my_towers", []) as Array).size() + 1),
 			"boxes": [[0, 0, 0, 0, 0, 0], [1, 0, 0, 1, 0, 0], [2, 0, 0, 2, 0, 0], [3, 0, 0, 3, 0, 0]],
 			"start": [0, 1, 0], "startDir": 0, "goal": [3, 1, 0], "slots": {"main": 8, "p1": 4, "p2": 0},
 			"cmds": ["F", "L", "R", "J", "1"], "reps": true, "conds": true}
@@ -7490,8 +7509,8 @@ func _editor_def() -> Dictionary:
 	var g: Vector3i = editor["goal"]
 	return {"name": editor["name"], "boxes": boxes, "crumbles": crumbles, "fuses": fuses, "comps": comps, "bridges": bridges, "start": [s.x, s.y, s.z],
 		"startDir": int(editor["dir"]), "goal": [g.x, g.y, g.z], "slots": editor["slots"].duplicate(), "cmds": cmds,
-		"reps": true, "conds": true, "relay_cond": not comps.is_empty(), "par": int(editor.get("par", 99)), "chapter": "Atölye", "chapter_tag": "ATÖLYE // " + String(editor["name"]).to_upper(),
-		"palette": 3, "hint": "Kendi kulen: önce çözebildiğini göster, sonra paylaş."}
+		"reps": true, "conds": true, "relay_cond": not comps.is_empty(), "par": int(editor.get("par", 99)), "chapter": I18n.t("Atölye"), "chapter_tag": I18n.t("ATÖLYE // ") + String(editor["name"]).to_upper(),
+		"palette": 3, "hint": I18n.t("Kendi kulen: önce çözebildiğini göster, sonra paylaş.")}
 
 func _editor_rebuild(reset_cam := false) -> void:
 	var az := cam_az
@@ -7533,14 +7552,14 @@ func _editor_grid() -> void:
 func _editor_update_info() -> void:
 	var ed: Control = screens["editor"]
 	var cnt := (editor["cells"] as Dictionary).size()
-	(ed.get_meta("info") as Label).text = "%s · KAT %d · %d BLOK · ANA %d / F1 %d · %s" % [String(editor["name"]).to_upper(), int(editor["layer"]), cnt,
-		int(editor["slots"]["main"]), int(editor["slots"]["p1"]), "✓ DOĞRULANDI (par %d)" % int(editor["par"]) if editor["verified"] else "✗ TEST EDİLMEDİ"]
+	(ed.get_meta("info") as Label).text = I18n.t("%s · KAT %d · %d BLOK · ANA %d / F1 %d · %s") % [String(editor["name"]).to_upper(), int(editor["layer"]), cnt,
+		int(editor["slots"]["main"]), int(editor["slots"]["p1"]), I18n.t("✓ DOĞRULANDI (par %d)") % int(editor["par"]) if editor["verified"] else I18n.t("✗ TEST EDİLMEDİ")]
 	var tb: Dictionary = ed.get_meta("tools")
 	for k in tb:
 		var b: Button = tb[k]
 		BP.style_button(b, BP.Variant.CYAN_OUTLINE if k == editor["tool"] else (BP.Variant.DANGER if k == "x" else BP.Variant.DEFAULT), BP.R_SMALL)
 	(ed.get_meta("save") as Button).disabled = not editor["verified"]
-	(ed.get_meta("cmode") as Button).text = "DEVRE: " + String(editor.get("cmode", "OR"))
+	(ed.get_meta("cmode") as Button).text = I18n.t("DEVRE: ") + String(editor.get("cmode", "OR"))
 
 func _editor_tool(t: String) -> void:
 	editor["tool"] = t
@@ -7587,7 +7606,7 @@ func _editor_click(pos: Vector2) -> void:
 	match tool:
 		"b", "cr", "fu", "re", "br", "bn", "bt":
 			if cells.size() >= 160 and not cells.has(cell):
-				_toast("En fazla 160 blok")
+				_toast(I18n.t("En fazla 160 blok"))
 				return
 			cells[cell] = tool
 			audio.play("pop")
@@ -7598,7 +7617,7 @@ func _editor_click(pos: Vector2) -> void:
 			audio.play("del")
 		"s", "g":
 			if not cells.has(cell):
-				_toast("Önce altına bir blok koy")
+				_toast(I18n.t("Önce altına bir blok koy"))
 				return
 			editor["start" if tool == "s" else "goal"] = cell + Vector3i.UP
 			audio.play("pop")
@@ -7608,17 +7627,17 @@ func _editor_click(pos: Vector2) -> void:
 func _editor_test() -> void:
 	var cells: Dictionary = editor["cells"]
 	if not cells.has(editor["start"] + Vector3i.DOWN) or not cells.has(editor["goal"] + Vector3i.DOWN):
-		_toast("Başlangıç ve hedefin altında blok olmalı")
+		_toast(I18n.t("Başlangıç ve hedefin altında blok olmalı"))
 		return
 	if editor["start"] == editor["goal"]:
-		_toast("Başlangıç ve hedef aynı karede olamaz")
+		_toast(I18n.t("Başlangıç ve hedef aynı karede olamaz"))
 		return
 	_play_custom(_editor_def(), "editor")
-	_toast("Kuleni çöz: çözebilirsen doğrulanır ve paylaşılabilir")
+	_toast(I18n.t("Kuleni çöz: çözebilirsen doğrulanır ve paylaşılabilir"))
 
 func _editor_save() -> void:
 	if not editor["verified"]:
-		_toast("Önce TEST ET ile çöz")
+		_toast(I18n.t("Önce TEST ET ile çöz"))
 		return
 	var d := _editor_def()
 	d["par"] = int(editor["par"])
@@ -7634,7 +7653,7 @@ func _editor_save() -> void:
 	progress["my_towers"] = mine
 	_save_progress()
 	DisplayServer.clipboard_set(code)
-	_toast("Kaydedildi · kule kodu panoya kopyalandı")
+	_toast(I18n.t("Kaydedildi · kule kodu panoya kopyalandı"))
 	_check_achievements()
 
 func _editor_exit() -> void:
@@ -7650,7 +7669,7 @@ func _eval_challenges(i: int, blocks: int) -> Array:
 	var def: Dictionary = levels[i]
 	var out := []
 	var par := int(def["par"])
-	out.append({"id": "par", "name": "PAR ALTI", "desc": "%d bloktan az" % par, "ok": blocks < par})
+	out.append({"id": "par", "name": I18n.t("PAR ALTI"), "desc": I18n.t("%d bloktan az") % par, "ok": blocks < par})
 	var src := Program.program_to_src(prog)
 	var has_w := false
 	for row in src:
@@ -7665,8 +7684,8 @@ func _eval_challenges(i: int, blocks: int) -> Array:
 		L2.load_level(def.duplicate(true))
 		var me := Program.run_ticks(L2, src, [])
 		if ref.has("ticks") and me.has("ticks"):
-			out.append({"id": "fast", "name": "HIZLI", "desc": "≤ %d tur" % int(ref["ticks"]), "ok": int(me["ticks"]) <= int(ref["ticks"])})
-	out.append({"id": "nohint", "name": "İPUCUSUZ", "desc": "ipucu kullanmadan", "ok": not _hint_used})
+			out.append({"id": "fast", "name": I18n.t("HIZLI"), "desc": I18n.t("≤ %d tur") % int(ref["ticks"]), "ok": int(me["ticks"]) <= int(ref["ticks"])})
+	out.append({"id": "nohint", "name": I18n.t("İPUCUSUZ"), "desc": I18n.t("ipucu kullanmadan"), "ok": not _hint_used})
 	return out
 
 # ---------- başarımlar ----------
@@ -7737,7 +7756,7 @@ func _check_achievements(ctx := {}) -> void:
 	if not newly.is_empty():
 		_save_progress()
 		if not instant:
-			get_tree().create_timer(0.6).timeout.connect(func(): _toast("BAŞARIM // " + ", ".join(newly)))
+			get_tree().create_timer(0.6).timeout.connect(func(): _toast(I18n.t("BAŞARIM // ") + ", ".join(newly)))
 
 ## Koleksiyon: [id, ad, koşul] — koşul int ise toplam yıldız, String ise başarım kimliği
 const ACCESSORIES := [["none", "YOK", 0], ["antenna", "ANTEN", 5], ["cap", "BARET", 20], ["bow", "PAPYON", 40], ["phones", "KULAKLIK", 60],
@@ -7847,7 +7866,7 @@ func _open_achievements() -> void:
 	for a in ACCESSORIES + PAINTS:
 		if _coll_ok(a[2]):
 			have += 1
-	(ac.get_meta("coll") as Label).text = "ROBO // KOLEKSİYON  %d / %d" % [have, ACCESSORIES.size() + PAINTS.size()]
+	(ac.get_meta("coll") as Label).text = I18n.t("ROBO // KOLEKSİYON  %d / %d") % [have, ACCESSORIES.size() + PAINTS.size()]
 	_show("achievements")
 
 func _robot_accessory(g: Node3D) -> void:
@@ -8006,8 +8025,8 @@ func _close_story() -> void:
 		_show_intro(intro)
 
 func _show_intro(intro: Dictionary) -> void:
-	lbl_intro_title.text = intro["title"]
-	lbl_intro_text.text = _html_to_bb(intro["text"])
+	lbl_intro_title.text = I18n.t(String(intro["title"]))
+	lbl_intro_text.text = _html_to_bb(I18n.t(String(intro["text"])))
 	var ai: bool = intro.get("ai", false)
 	intro_badge.visible = not ai
 	intro_nova.visible = ai
@@ -8031,10 +8050,10 @@ func _share_solution() -> void:
 	var def: Dictionary = levels[level_idx]
 	var blocks := Program.block_count(prog)
 	var stars := _stars_for(blocks, int(def["par"]))
-	var head := ("Seviye %d · %s" % [level_idx + 1, def["name"]]) if level_idx < LEVEL_CUSTOM else String(def["name"])
-	var txt := "Kayıp Kuleler · %s · %s · %d blok\nÇözümüm: %s" % [head, "★".repeat(stars), blocks, JSON.stringify(Program.program_to_src(prog))]
+	var head := (I18n.t("Seviye %d · %s") % [level_idx + 1, def["name"]]) if level_idx < LEVEL_CUSTOM else String(def["name"])
+	var txt := I18n.t("Kayıp Kuleler · %s · %s · %d blok\nÇözümüm: %s") % [head, "★".repeat(stars), blocks, JSON.stringify(Program.program_to_src(prog))]
 	if level_idx >= LEVEL_CUSTOM and custom_kind != "daily":
-		txt += "\nKule kodu: " + _level_code(def)
+		txt += I18n.t("\nKule kodu: ") + _level_code(def)
 	DisplayServer.clipboard_set(txt)
 	var dir := "user://paylasim"
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -8042,13 +8061,13 @@ func _share_solution() -> void:
 	var img := get_viewport().get_texture().get_image()
 	if img != null:
 		img.save_png(path)
-	_toast("Paylaşım metni kopyalandı · ekran görüntüsü kaydedildi")
+	_toast(I18n.t("Paylaşım metni kopyalandı · ekran görüntüsü kaydedildi"))
 
 func _backup_to_file() -> void:
 	var path := "user://kayip_kuleler_yedek.txt"
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
-		_toast("Dosyaya yazılamadı")
+		_toast(I18n.t("Dosyaya yazılamadı"))
 		return
 	f.store_string(_export_code())
 	f.close()
@@ -8060,7 +8079,7 @@ func _backup_to_file() -> void:
 			f2.store_string(_export_code())
 			f2.close()
 			ok_docs = true
-	_toast("Yedek dosyası yazıldı" + (" (Belgeler)" if ok_docs else ""))
+	_toast(I18n.t("Yedek dosyası yazıldı") + (" (Belgeler)" if ok_docs else ""))
 
 # ---------- erişilebilirlik ----------
 
@@ -8072,7 +8091,7 @@ func _set_access(key: String, on: bool) -> void:
 	_apply_access()
 	audio.play("tap")
 	if key == "tts" and on:
-		_speak("Sesli okuma açık")
+		_speak(I18n.t("Sesli okuma açık"))
 
 func _view_cols() -> Array:
 	return VIEW_COLS_CB if colorblind else VIEW_COLS
@@ -8149,7 +8168,7 @@ func _dev_row(parent: Control, items: Array) -> void:
 	parent.add_child(h)
 
 func _build_asmr_test(dvb: VBoxContainer) -> void:
-	var head := BP.tag("ASMR SES TESTİ", 12, BP.ACCENT_AMBER)
+	var head := BP.tag(I18n.t("ASMR SES TESTİ"), 12, BP.ACCENT_AMBER)
 	dvb.add_child(head)
 	screens["_asmr_head"] = head
 	var lbl := BP.tag("", 11, BP.TEXT_LABEL)
@@ -8165,17 +8184,17 @@ func _build_asmr_test(dvb: VBoxContainer) -> void:
 			get_tree().create_timer(1.6).timeout.connect(upd)])
 	_dev_row(dvb, phases)
 	_dev_row(dvb, [
-		["DÜŞÜN", func():
+		[I18n.t("DÜŞÜN"), func():
 			Sfx.asmr().set_running(false)
 			Sfx.asmr()._set_layer(1, Sfx.asmr().SILENT, 0.6)
 			get_tree().create_timer(1.3).timeout.connect(upd)],
-		["KODLA", func():
+		[I18n.t("KODLA"), func():
 			Sfx.asmr().notify_code()
 			get_tree().create_timer(0.7).timeout.connect(upd)],
-		["ÇALIŞTIR", func():
+		[I18n.t("ÇALIŞTIR"), func():
 			Sfx.asmr().set_running(not Sfx.asmr()._running)
 			get_tree().create_timer(1.3).timeout.connect(upd)],
-		["ODAK 750Hz", func(): Sfx.asmr().set_focus(not Sfx.asmr()._focus)],
+		[I18n.t("ODAK 750Hz"), func(): Sfx.asmr().set_focus(not Sfx.asmr()._focus)],
 	])
 	dvb.add_child(lbl)
 	var notes := []
@@ -8188,18 +8207,18 @@ func _build_asmr_test(dvb: VBoxContainer) -> void:
 	_dev_row(dvb, [
 		["THOCK", func(): Sfx.asmr().play_ui_thock()],
 		["SMD", func(): Sfx.asmr().play_component("smd")],
-		["DİYOT", func(): Sfx.asmr().play_component("diode")],
-		["KONDANSATÖR", func(): Sfx.asmr().play_component("capacitor")],
-		["DİRENÇ", func(): Sfx.asmr().play_component("resistor")],
-		["RÖLE", func(): Sfx.asmr().play_component("relay")],
+		[I18n.t("DİYOT"), func(): Sfx.asmr().play_component("diode")],
+		[I18n.t("KONDANSATÖR"), func(): Sfx.asmr().play_component("capacitor")],
+		[I18n.t("DİRENÇ"), func(): Sfx.asmr().play_component("resistor")],
+		[I18n.t("RÖLE"), func(): Sfx.asmr().play_component("relay")],
 	])
 	_dev_row(dvb, [
 		["WHOOSH", func(): Sfx.asmr().play_part_whoosh()],
 		["SNAP", func(): Sfx.asmr().play_part_snap()],
-		["GÜÇ", func(): Sfx.asmr().play_power_switch()],
+		[I18n.t("GÜÇ"), func(): Sfx.asmr().play_power_switch()],
 		["FAN", func(): Sfx.asmr().play_fan_spinup()],
 		["BIOS", func(): Sfx.asmr().play_bios_beep()],
-		["AÇILIŞ", func(): Sfx.asmr().play_boot_chord()],
+		[I18n.t("AÇILIŞ"), func(): Sfx.asmr().play_boot_chord()],
 	])
 	upd.call()
 
@@ -8212,8 +8231,8 @@ func _cine_test(pid: int) -> void:
 
 func _build_cinematic_test(dvb: VBoxContainer) -> void:
 	var ok := CinematicDirector.exists("level_end_rigs.glb")
-	dvb.add_child(BP.tag("BLENDER SİNEMATİK TESTİ" + ("" if ok else " (paket yok → Tween)"), 12, BP.ACCENT_AMBER))
-	dvb.add_child(BP.tag("SEVİYE SONU (5 ARKETİP)", 11, BP.TEXT_MUTED))
+	dvb.add_child(BP.tag(I18n.t("BLENDER SİNEMATİK TESTİ") + ("" if ok else I18n.t(" (paket yok → Tween)")), 12, BP.ACCENT_AMBER))
+	dvb.add_child(BP.tag(I18n.t("SEVİYE SONU (5 ARKETİP)"), 11, BP.TEXT_MUTED))
 	_dev_row(dvb, [
 		["DROP SNAP", func(): _cine_test(7)],
 		["ANGLE INSERT", func(): _cine_test(45)],
@@ -8221,13 +8240,13 @@ func _build_cinematic_test(dvb: VBoxContainer) -> void:
 		["SCREW LOCK", func(): _cine_test(65)],
 		["MAGNETIC ORBIT", func(): _cine_test(75)],
 	])
-	dvb.add_child(BP.tag("FAZ SONU SEÇİCİ (FAZ 1–9)", 11, BP.TEXT_MUTED))
+	dvb.add_child(BP.tag(I18n.t("FAZ SONU SEÇİCİ (FAZ 1–9)"), 11, BP.TEXT_MUTED))
 	var ph := []
 	for k in range(1, 10):
 		var kk := k
 		ph.append(["F%d" % k, func(): _cine_test(kk * 10)])
 	_dev_row(dvb, ph)
-	_dev_row(dvb, [["100. SEVİYE BÜYÜK FİNALİ", _final_test, true]])
+	_dev_row(dvb, [[I18n.t("100. SEVİYE BÜYÜK FİNALİ"), _final_test, true]])
 
 
 # ---------- performans ölçümü ----------
@@ -8485,7 +8504,7 @@ func _play_intro_film() -> void:
 	cv.position = Vector2((vs.x - cv.size.x) / 2.0, vs.y - bar_h + 8.0)
 	cv.alignment = BoxContainer.ALIGNMENT_CENTER
 	_film.add_child(cv)
-	var skip := _bp_button("GEÇ", BP.Variant.GHOST, _end_intro_film, "step", 44, 15)
+	var skip := _bp_button(I18n.t("GEÇ"), BP.Variant.GHOST, _end_intro_film, "step", 44, 15)
 	skip.position = Vector2(vs.x - 130.0, 14.0)
 	_film.add_child(skip)
 	screens["title"].visible = false

@@ -28,9 +28,9 @@ static func make(def: Dictionary, seed: int, bugs := 1) -> Dictionary:
 		var out := def.duplicate(true)
 		out["starter"] = src
 		out["bugs"] = bugs
-		out["chapter"] = "Hata Avı"
-		out["chapter_tag"] = "HATA AVI // " + String(def.get("name", "")).to_upper()
-		out["hint"] = "Bu program neredeyse doğru ama %d hata var. ÇALIŞTIR ile izle, hatayı bul ve en az değişiklikle düzelt." % bugs
+		out["chapter"] = I18n.t("Hata Avı")
+		out["chapter_tag"] = I18n.t("HATA AVI // ") + String(def.get("name", "")).to_upper()
+		out["hint"] = I18n.t("Bu program neredeyse doğru ama %d hata var. ÇALIŞTIR ile izle, hatayı bul ve en az değişiklikle düzelt.") % bugs
 		return out
 	return {}
 

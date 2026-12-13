@@ -45,19 +45,19 @@ static func parts_in_phase(phase_idx: int, unlocked_parts: Array) -> int:
 ## Tekrar sayısı (F*3) da karşılaştırılır. Dönüş: {row, idx, ins, text} ya da aynıysa boş sözlük.
 static func next_hint_step(level: Dictionary, prog: Dictionary) -> Dictionary:
 	var sol: Dictionary = level.get("hint_solution", level.get("solution", {}))
-	var names := {"main": "Ana", "p1": "F1", "p2": "F2"}
+	var names := {"main": I18n.t("Ana"), "p1": "F1", "p2": "F2"}
 	for row in ["main", "p1", "p2"]:
 		var want: Array = sol.get(row, [])
 		var have: Array = prog.get(row, [])
 		for i in want.size():
 			var w := Program.parse_ins(want[i])
 			if i >= have.size():
-				return {"row": row, "idx": i, "ins": w, "text": "Sıradaki adım: %s satırının %d. bloğu — %s." % [names[row], i + 1, _cmd_label(w)]}
+				return {"row": row, "idx": i, "ins": w, "text": I18n.t("Sıradaki adım: %s satırının %d. bloğu — %s.") % [names[row], i + 1, _cmd_label(w)]}
 			var got: Dictionary = have[i]
 			if not _same_ins(got, w):
-				return {"row": row, "idx": i, "ins": w, "text": "İlk sapma: %s satırının %d. bloğu. Olması gereken: %s. Sende: %s." % [names[row], i + 1, _cmd_label(w), _cmd_label(got)]}
+				return {"row": row, "idx": i, "ins": w, "text": I18n.t("İlk sapma: %s satırının %d. bloğu. Olması gereken: %s. Sende: %s.") % [names[row], i + 1, _cmd_label(w), _cmd_label(got)]}
 		if have.size() > want.size():
-			return {"row": row, "idx": want.size(), "ins": null, "text": "İlk sapma: %s satırında %d. bloktan sonrası fazla — sil." % [names[row], want.size()]}
+			return {"row": row, "idx": want.size(), "ins": null, "text": I18n.t("İlk sapma: %s satırında %d. bloktan sonrası fazla — sil.") % [names[row], want.size()]}
 	return {}
 
 static func _same_ins(a: Dictionary, b: Dictionary) -> bool:
@@ -67,22 +67,22 @@ static func _cmd_label(ins: Dictionary) -> String:
 	var c := String(ins.get("c", ""))
 	var name := c
 	if Program.COMMANDS.has(c):
-		name = String(Program.COMMANDS[c]["name"])
+		name = I18n.t(String(Program.COMMANDS[c]["name"]))
 	if int(ins.get("n", 1)) > 1:
 		name += " ×%d" % int(ins["n"])
-	var cond: String = {"o": " (önü açıksa)", "x": " (önü kapalıysa)", "r": " (röle açıksa)"}.get(String(ins.get("k", "")), "")
+	var cond: String = {"o": I18n.t(" (önü açıksa)"), "x": I18n.t(" (önü kapalıysa)"), "r": I18n.t(" (röle açıksa)")}.get(String(ins.get("k", "")), "")
 	return name + cond
 
 ## Bölüm sonu: kullanılan blok ile par_commands / par farkı.
 static func efficiency_text(blocks: int, par: int) -> String:
 	if par <= 0:
-		return "%d blok kullandın." % blocks
+		return I18n.t("%d blok kullandın.") % blocks
 	var d := blocks - par
 	if d < 0:
-		return "Verimlilik: %d blok, par %d — hedefin %d altında." % [blocks, par, -d]
+		return I18n.t("Verimlilik: %d blok, par %d — hedefin %d altında.") % [blocks, par, -d]
 	if d == 0:
-		return "Verimlilik: %d blok — par tutturuldu." % blocks
-	return "Verimlilik: %d blok, par %d — %d blok fazla. 3 yıldız için parı yakala." % [blocks, par, d]
+		return I18n.t("Verimlilik: %d blok — par tutturuldu.") % blocks
+	return I18n.t("Verimlilik: %d blok, par %d — %d blok fazla. 3 yıldız için parı yakala.") % [blocks, par, d]
 
 ## Engel anındaki komut yuvası. first_bump varsa o, yoksa son işlenen komut.
 static func failing_slot(run_log: Dictionary) -> Dictionary:

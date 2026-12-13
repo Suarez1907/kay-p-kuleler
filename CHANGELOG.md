@@ -1,5 +1,16 @@
 # Sürüm Notları
 
+## v3.7.0
+- **Işık haritaları yeniden fırınlandı:** 100 seviye + atölye güncel seviye tanımlarıyla; ASTC HDR sıkıştırma ve 0.75 doku yoğunluğu ile toplam ~1 GB → 35 MB. Eski (imzası tutmayan) fırın sahneleri artık CI'da yakalanır (`tests/run_assets.gd`).
+- **İmza:** yükleme anahtarı GitHub Secrets'tan okunur, açık parola depodan kaldırıldı. Yeni anahtar nedeniyle bu sürüm bir kez kaldırıp yeniden kurmayı gerektirir; ilerleme KK1 yedek koduyla taşınır (`docs/IMZA.md`).
+- **CI:** AAB adımı zorunlu; uyumluluk betiği 16 KB sayfa hizalamasını ve AAB taban modül boyutunu denetler; sürüm kodu `tools/version_code.py` ile sürüm adından türetilir.
+- **Kayıt:** geçici dosya + doğrulama + `.bak` yedeği; bozuk kayıtta yedekten geri yükleme; KK1 içe aktarmada tür denetimi. Kayıt kodu `scripts/game/save_io.gd`'ye taşındı.
+- **İngilizce dil desteği:** Ayarlar › DİL; ilk açılışta telefon diline göre seçilir.
+- **QR paylaşım:** Atölye › Kulelerim'de her kule için QR kodu.
+- **Fotoğraf modu:** fotoğraflar Resimler/KayipKuleler klasörüne; AÇ düğmesiyle paylaşım.
+- Titreşim izni, Android yedekleme açık, gizlilik sayfası GitHub Pages'te.
+- Godot 4.8 kararlı sürümüne geçildi. Eski `android/` ve `godot/` sürümleri `arsiv/eski-surumler` dalına taşındı.
+
 ## v3.6.0
 - Play (OYNA / ÇALIŞTIR) basıldığında oluşan ~1 dakikalık donma giderildi:
   - `data/baked_sigs.json` ile imzası eski 99 fırınlanmış sahnenin gereksiz `.exr` / `.tscn` yüklemesi ve yeniden kurulup çöpe atılması engellendi.

@@ -362,6 +362,12 @@ class Icon extends Control:
 				for gx in 2:
 					for gy in 2:
 						draw_rect(Rect2(P.call(0.16 + gx * 0.38, 0.16 + gy * 0.38), Vector2(m * 0.3, m * 0.3)), col)
+			"qr":
+				for q in [Vector2(0.12, 0.12), Vector2(0.56, 0.12), Vector2(0.12, 0.56)]:
+					draw_rect(Rect2(P.call(q.x, q.y), Vector2(m * 0.32, m * 0.32)), col, false, w * 0.8)
+					draw_rect(Rect2(P.call(q.x + 0.1, q.y + 0.1), Vector2(m * 0.12, m * 0.12)), col)
+				for d in [Vector2(0.6, 0.6), Vector2(0.76, 0.76), Vector2(0.6, 0.78), Vector2(0.78, 0.6)]:
+					draw_rect(Rect2(P.call(d.x, d.y), Vector2(m * 0.11, m * 0.11)), col)
 			"home":
 				draw_colored_polygon(PackedVector2Array([P.call(0.5, 0.12), P.call(0.9, 0.48), P.call(0.1, 0.48)]), col)
 				draw_rect(Rect2(P.call(0.22, 0.46), Vector2(m * 0.56, m * 0.4)), col)

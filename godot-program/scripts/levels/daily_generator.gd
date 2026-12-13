@@ -68,12 +68,12 @@ static func make(seed: int) -> Dictionary:
 		d["slots"] = {"main": (sol["main"] as Array).size() + 2, "p1": maxi(3, (sol.get("p1", []) as Array).size()), "p2": 0}
 		d["reps"] = true
 		d["conds"] = false
-		d["name"] = "Günlük Bulmaca · " + date_label(seed)
-		d["chapter"] = "Günlük"
-		d["chapter_tag"] = "GÜNLÜK // " + date_label(seed)
+		d["name"] = I18n.t("Günlük Bulmaca · ") + date_label(seed)
+		d["chapter"] = I18n.t("Günlük")
+		d["chapter_tag"] = I18n.t("GÜNLÜK // ") + date_label(seed)
 		d["palette"] = seed % 16
 		d["id"] = 1000 + seed % 1000
-		d["hint"] = "Tekrar eden adımları sayaçla (seçili blok → ×2/×3) ya da F1 ile kısalt. Par: %d blok." % pc
+		d["hint"] = I18n.t("Tekrar eden adımları sayaçla (seçili blok → ×2/×3) ya da F1 ile kısalt. Par: %d blok.") % pc
 		if _verify(d):
 			return d
 	return {}

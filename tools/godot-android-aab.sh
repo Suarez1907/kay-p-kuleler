@@ -37,9 +37,21 @@ export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="${RELEASE_KEYSTORE}" \
        GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="${RELEASE_KEY_PASS}"
 mkdir -p "$(dirname "$OUT")"
 LOG="$(dirname "$OUT")/aab-export.log"
-"$GODOT" --headless --export-release "Android AAB" "$OUT" > "$LOG" 2>&1 || true
-# Gradle hatasının asıl nedeni ("What went wrong") günlüğün ortasında kalır: ayrıca gösterilir
-grep -n -A15 "What went wrong" "$LOG" || true
+# Gradle eklenti/bağımlılık indirmesi (Maven Central, Gradle Plugin Portal) ara sıra geçici olarak başarısız olur
+# ("Plugin ... was not found", "Could not resolve"). Yalnızca bu tür ağ hatalarında 3 kez, artan beklemeyle denenir.
+for try in 1 2 3; do
+  rm -f "$OUT"
+  "$GODOT" --headless --export-release "Android AAB" "$OUT" > "$LOG" 2>&1 || true
+  [ -s "$OUT" ] && break
+  # Gradle hatasının asıl nedeni ("What went wrong") günlüğün ortasında kalır: ayrıca gösterilir
+  grep -n -A15 "What went wrong" "$LOG" || true
+  if [ "$try" -lt 3 ] && grep -qE "was not found in any of the following sources|Could not resolve|Could not GET|Connection reset|Read timed out|status code 5[0-9][0-9]" "$LOG"; then
+    echo "AAB: Gradle bağımlılığı indirilemedi (deneme $try/3), $((try * 30)) sn sonra yeniden denenecek"
+    sleep $((try * 30))
+    continue
+  fi
+  break
+done
 tail -25 "$LOG"
 test -s "$OUT"
 echo "AAB: $OUT ($(du -h "$OUT" | cut -f1))"

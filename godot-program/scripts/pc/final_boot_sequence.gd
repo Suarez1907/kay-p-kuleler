@@ -63,7 +63,7 @@ func begin(owner_scene: Control) -> void:
 	var pw: Node3D = asm.nodes.get(POWER_ID)
 	if pw != null:
 		_press_y = pw.position.y
-	asm.lbl_title.text = "SİSTEM AÇILIŞI"
+	asm.lbl_title.text = I18n.t("SİSTEM AÇILIŞI")
 	asm.caption_box.modulate.a = 0.0
 	asm.btn_skip.visible = true
 	asm.lbl_hint.visible = true
@@ -117,7 +117,7 @@ func _build_screen() -> void:
 	os_logo.visible = false
 	screen_vp.add_child(os_logo)
 	var lg := Label.new()
-	lg.text = "◆ KULE OS"
+	lg.text = I18n.t("◆ KULE OS")
 	lg.add_theme_font_override("font", UIKit.font_black)
 	lg.add_theme_font_size_override("font_size", 72)
 	lg.add_theme_color_override("font_color", Color("#7fd6ff"))
@@ -154,21 +154,21 @@ func _build_screen() -> void:
 		ic.size = Vector2(30, 28)
 		desk_root.add_child(ic)
 	var title := Label.new()
-	title.text = "KAYIP KULELER"
+	title.text = I18n.t("KAYIP KULELER")
 	title.add_theme_font_override("font", UIKit.font_black)
 	title.add_theme_font_size_override("font_size", 64)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	title.position = Vector2(60, 60)
 	desk_root.add_child(title)
 	var msg := Label.new()
-	msg.text = "SİSTEM ÇEVRİMİÇİ — TEBRİKLER"
+	msg.text = I18n.t("SİSTEM ÇEVRİMİÇİ — TEBRİKLER")
 	msg.add_theme_font_override("font", UIKit.font_black)
 	msg.add_theme_font_size_override("font_size", 38)
 	msg.add_theme_color_override("font_color", Color("#3cf08a"))
 	msg.position = Vector2(60, 150)
 	desk_root.add_child(msg)
 	var sub := Label.new()
-	sub.text = "100/100 parça takıldı · Bütün devreler kapandı · Robo seni selamlıyor!"
+	sub.text = I18n.t("100/100 parça takıldı · Bütün devreler kapandı · Robo seni selamlıyor!")
 	sub.add_theme_font_override("font", UIKit.font_bold)
 	sub.add_theme_font_size_override("font_size", 24)
 	sub.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
@@ -203,15 +203,15 @@ func _build_screen() -> void:
 func _build_buttons() -> void:
 	_btns = HBoxContainer.new()
 	_btns.add_theme_constant_override("separation", 16)
-	_btns.add_child(UIKit.button("Atölyede İncele (Bilgisayarım)", Color("#ffb84d"), func(): asm.end_final("showcase"), 22, "sparkle", UIKit.INK, 66))
-	_btns.add_child(UIKit.button("Ana Menü", UIKit.CORAL, func(): asm.end_final("menu"), 22, "home", Color.WHITE, 66))
+	_btns.add_child(UIKit.button(I18n.t("Atölyede İncele (Bilgisayarım)"), Color("#ffb84d"), func(): asm.end_final("showcase"), 22, "sparkle", UIKit.INK, 66))
+	_btns.add_child(UIKit.button(I18n.t("Ana Menü"), UIKit.CORAL, func(): asm.end_final("menu"), 22, "home", Color.WHITE, 66))
 	_btns.visible = false
 	asm.add_child(_btns)
 
 func _make_bios_script() -> Array:
 	var l0: float = T["lines"]
 	var st: float = T["step"]
-	var lines: Array = [[l0, "BIOS v4.8 — ROBOTIC CORE SYSTEMS", Color("#7fd6ff"), 30], [l0 + st, "Copyright (C) Kayıp Kuleler Labs · Robo POST rev.100", Color("#8899aa"), 18],
+	var lines: Array = [[l0, "BIOS v4.8 — ROBOTIC CORE SYSTEMS", Color("#7fd6ff"), 30], [l0 + st, I18n.t("Copyright (C) Kayıp Kuleler Labs · Robo POST rev.100"), Color("#8899aa"), 18],
 		[l0 + st * 2.0, "CPU: ROBO-CORE 100 @ 4.80 GHz    MEMORY: 64 GB DDR5 ...... OK", Color("#c8d6e5"), 22], [l0 + st * 3.0, "CHECKING HARDWARE MODULES...", Color("#ffd36e"), 24]]
 	for i in 10:
 		lines.append([l0 + st * (4.0 + i), "  [%02d] %s %s [ OK ]" % [i + 1, PHASE_SHORT[i], ".".repeat(22 - PHASE_SHORT[i].length())], Color("#3cf08a"), 22])
@@ -392,8 +392,8 @@ func advance(dt: float) -> void:
 		Sfx.call_ah("desktop_chord")
 	asm.caption_box.modulate.a = _e((t - T["caption"]) / 0.8)
 	if t >= T["caption"]:
-		asm.lbl_caption.text = "SİSTEM ÇEVRİMİÇİ — TEBRİKLER!"
-		asm.lbl_sub.text = "100/100 parça · 10/10 faz · Kayıp kuleler yeniden çalışıyor"
+		asm.lbl_caption.text = I18n.t("SİSTEM ÇEVRİMİÇİ — TEBRİKLER!")
+		asm.lbl_sub.text = I18n.t("100/100 parça · 10/10 faz · Kayıp kuleler yeniden çalışıyor")
 	if t >= T["btns"] and not _btns.visible:
 		_btns.visible = true
 		_layout()

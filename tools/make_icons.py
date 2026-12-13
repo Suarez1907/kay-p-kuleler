@@ -237,17 +237,27 @@ def main():
     mono = monochrome(fg)
 
     write_godot_icons(src, fg, top, bottom, mono, 'godot-program')
-    write_godot_icons(src, fg, top, bottom, mono, 'godot')
+    if os.path.isdir(os.path.join(ROOT, 'godot')):  # klasik sürüm arsiv/eski-surumler dalında
+        write_godot_icons(src, fg, top, bottom, mono, 'godot')
 
-    for dpi, px in LEGACY.items():
+    if not os.path.isdir(os.path.join(ROOT, 'android')):  # WebView sürümü arşivde: Android mipmap'leri atlanır
+        LEGACY_DIRS = False
+    else:
+        LEGACY_DIRS = True
+    for dpi, px in (LEGACY.items() if LEGACY_DIRS else []):
         folder = os.path.join(RES, f'mipmap-{dpi}')
         save_png(downscale(src, px), os.path.join(folder, 'ic_launcher.png'))
         save_png(circled(downscale(src, px)), os.path.join(folder, 'ic_launcher_round.png'))
-    for dpi, px in FOREGROUND.items():
+    for dpi, px in (FOREGROUND.items() if LEGACY_DIRS else []):
         folder = os.path.join(RES, f'mipmap-{dpi}')
         save_png(downscale(fg, px), os.path.join(folder, 'ic_launcher_foreground.png'))
         save_png(downscale(mono, px), os.path.join(folder, 'ic_launcher_monochrome.png'))
 
+    if not LEGACY_DIRS:
+        save_png(downscale(src, 512), os.path.join(ROOT, 'store', 'icon-512.png'))
+        save_png(downscale(src, 32), os.path.join(ROOT, 'web', 'favicon.png'))
+        print('simgeler üretildi (Godot + mağaza)')
+        return
     os.makedirs(os.path.join(RES, 'drawable'), exist_ok=True)
     os.makedirs(os.path.join(RES, 'mipmap-anydpi-v26'), exist_ok=True)
     with open(os.path.join(RES, 'drawable', 'ic_launcher_background.xml'), 'w', encoding='utf-8') as fh:
@@ -260,7 +270,7 @@ def main():
         with open(os.path.join(RES, 'mipmap-anydpi-v26', name), 'w', encoding='utf-8') as fh:
             fh.write(xml)
 
-    save_png(downscale(src, 512), os.path.join(ROOT, 'android', 'store', 'icon-512.png'))
+    save_png(downscale(src, 512), os.path.join(ROOT, 'store', 'icon-512.png'))
     save_png(downscale(src, 32), os.path.join(ROOT, 'web', 'favicon.png'))
     print(f'simgeler üretildi (gradyan #{hex_color(top)} → #{hex_color(bottom)})')
 

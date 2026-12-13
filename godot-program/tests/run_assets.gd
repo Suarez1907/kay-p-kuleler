@@ -121,5 +121,23 @@ func _init() -> void:
 	for f in ["albedo", "normal", "mask"]:
 		if not ResourceLoader.exists(AssetLoader.PBR + "pcb_detail/%s.png" % f):
 			fails.append("PCB dokusu yok: " + f)
+	# fırınlanmış ışık haritaları: her sahnenin imzası güncel seviye tanımıyla tutmalı (tutmayan ölü ağırlıktır)
+	var sigs = JSON.parse_string(FileAccess.get_file_as_string("res://data/baked_sigs.json"))
+	var lv: Array = LevelProgressionManager.levels()
+	if not (sigs is Dictionary):
+		fails.append("data/baked_sigs.json yok")
+	else:
+		var stale := []
+		for i in lv.size():
+			var path := "res://scenes/baked_levels/level_%03d.tscn" % (i + 1)
+			if not ResourceLoader.exists(path):
+				continue
+			var want := "%d:%s" % [1, JSON.stringify(lv[i]).md5_text()]
+			if String(sigs.get(str(i + 1), "")) != want:
+				stale.append(i + 1)
+			elif not FileAccess.file_exists(path.get_basename() + ".lmbake"):
+				stale.append(i + 1)
+		if not stale.is_empty():
+			fails.append("imzası eski/fırınlanmamış ışık haritası: %s (tools/bake_lightmaps.sh ile yeniden fırınla)" % str(stale))
 	print("assets: parça üçgeni toplam %d · %s" % [tot, "TAMAM" if fails.is_empty() else "HATA " + str(fails)])
 	quit(0 if fails.is_empty() else 1)

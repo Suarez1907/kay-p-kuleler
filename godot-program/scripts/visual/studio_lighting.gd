@@ -47,7 +47,7 @@ static func apply(env: Environment, path := STUDIO, energy := 1.0, sky_mix := 0.
 	env.glow_enabled = true
 	env.glow_hdr_threshold = 1.55
 	# ince temas gölgesi (SSAO yalnızca Forward+ renderer'da çalışır; Mobile renderer'da yok sayılır)
-	env.ssao_enabled = true
+	env.ssao_enabled = RenderingServer.get_current_rendering_method() == "forward_plus"
 	env.ssao_intensity = 0.8
 	env.ssao_radius = 0.45
 
@@ -58,8 +58,9 @@ static func configure_lightmap(lm: LightmapGI, high := true, path := STUDIO) -> 
 	lm.bounce_indirect_energy = 1.15
 	lm.use_denoiser = true
 	lm.generate_probes_subdiv = LightmapGI.GENERATE_PROBES_SUBDIV_8
-	lm.max_texture_size = 2048
-	lm.texel_scale = 1.0
+	# seviyeler küçük dioramalar: yarım texel yoğunluğu (≈512×1024 atlas) gözle ayırt edilmez, paketi ~4× küçültür
+	lm.max_texture_size = 2048   # Godot 4.8 alt sınırı; atlas boyutunu texel_scale belirler
+	lm.texel_scale = 1.0 if high else 0.75
 	lm.quality = LightmapGI.BAKE_QUALITY_HIGH if high else LightmapGI.BAKE_QUALITY_MEDIUM
 	var s := sky(path, 1.0)
 	if s != null:
